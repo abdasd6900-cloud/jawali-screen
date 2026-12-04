@@ -7,4 +7,10 @@ contextBridge.exposeInMainWorld('jawaliDesktop', {
   onTop: on => ipcRenderer.invoke('jd:onTop', on),
   autostart: on => ipcRenderer.invoke('jd:autostart', on),     // undefined = اقرأ الحالة فقط
   state: () => ipcRenderer.invoke('jd:state'),
+  // اتصال شبكي خام بالجوال (ADB على TCP) للواي فاي بدون كابل
+  tcpConnect: (host, port) => ipcRenderer.invoke('tcp:connect', host, port),
+  tcpWrite: (id, bytes) => ipcRenderer.invoke('tcp:write', id, bytes),
+  tcpClose: (id) => ipcRenderer.invoke('tcp:close', id),
+  onTcpData: (cb) => ipcRenderer.on('tcp:data', (e, id, bytes) => cb(id, bytes)),
+  onTcpClose: (cb) => ipcRenderer.on('tcp:close', (e, id) => cb(id)),
 });

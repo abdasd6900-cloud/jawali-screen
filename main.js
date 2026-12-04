@@ -1,6 +1,7 @@
 // «شاشة جوالي» لويندوز — نافذة خفيفة تفتح صفحة البرنامج من الموقع (فتصل كل التحديثات مباشرة)
 // وتضيف ما لا يقدر عليه المتصفح: أي مقاس، تثبيت حقيقي على طرف الشاشة، فوق كل البرامج، التشغيل مع ويندوز.
 const { app, BrowserWindow, session, ipcMain, screen, shell, Menu } = require('electron');
+const net = require('net');
 const appbar = require('./appbar');
 let autoUpdater = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch (e) {}
@@ -103,6 +104,22 @@ function applyFit() {
   const w = phoneWidth({ height: h });
   win.setBounds({ x: Math.min(b.x, wa.x + wa.width - w), y: Math.max(wa.y, Math.min(b.y, wa.y + wa.height - h)), width: w, height: h });
 }
+
+// جسر TCP خام للاتصال بالجوال عبر الواي فاي (ADB on TCP)
+const sockets = new Map(); let nextSock = 1;
+ipcMain.handle('tcp:connect', (e, host, port) => new Promise(resolve => {
+  const id = nextSock++;
+  let done = false;
+  const s = net.connect({ host, port: port || 5555 }, () => { done = true; resolve({ ok: true, id }); });
+  s.setNoDelay(true);
+  s.on('data', d => { if (win && !win.isDestroyed()) win.webContents.send('tcp:data', id, new Uint8Array(d)); });
+  s.on('error', err => { if (!done) { done = true; resolve({ ok: false, error: err.message }); } if (win && !win.isDestroyed()) win.webContents.send('tcp:close', id); });
+  s.on('close', () => { if (win && !win.isDestroyed()) win.webContents.send('tcp:close', id); sockets.delete(id); });
+  sockets.set(id, s);
+  setTimeout(() => { if (!done) { done = true; try { s.destroy(); } catch (x) {} resolve({ ok: false, error: 'انتهت مهلة الاتصال' }); } }, 8000);
+}));
+ipcMain.handle('tcp:write', (e, id, bytes) => { const s = sockets.get(id); if (s) s.write(Buffer.from(bytes)); });
+ipcMain.handle('tcp:close', (e, id) => { const s = sockets.get(id); if (s) { try { s.destroy(); } catch (x) {} sockets.delete(id); } });
 
 ipcMain.handle('jd:version', () => app.getVersion());
 ipcMain.handle('jd:fit', (e, ar, headerH) => {
