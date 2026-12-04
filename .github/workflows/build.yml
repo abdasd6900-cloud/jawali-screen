@@ -1,0 +1,42 @@
+name: Build Jawali Screen for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        shell: bash
+        run: |
+          npm install --no-audit --no-fund --save koffi@latest
+          npm install --no-audit --no-fund --save-dev electron@latest electron-builder@latest
+      - name: Build exe
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win --x64 --publish never
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view jawali-desktop >/dev/null 2>&1 || gh release create jawali-desktop --title "شاشة جوالي لويندوز" --notes "حمّل JawaliScreen-Setup.exe وشغّله. التحديثات تصل البرنامج مباشرة من الموقع."
+          gh release upload jawali-desktop dist/JawaliScreen-Setup.exe --clobber
+          gh release edit jawali-desktop --notes "حمّل JawaliScreen-Setup.exe وشغّله. التحديثات تصل البرنامج مباشرة من الموقع. (بناء رقم ${{ github.run_number }})"

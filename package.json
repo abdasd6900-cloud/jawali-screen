@@ -1,0 +1,49 @@
+{
+  "name": "jawali-screen",
+  "productName": "Jawali Screen",
+  "version": "1.0.0",
+  "description": "شاشة جوالي — عرض الجوال والتحكم به من الحاسوب",
+  "author": "Al-Abadla Telecom",
+  "main": "main.js",
+  "private": true,
+  "build": {
+    "appId": "net.sahabpos.jawali",
+    "productName": "Jawali Screen",
+    "artifactName": "JawaliScreen-Setup.exe",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "appbar.js",
+      "package.json",
+      "build/icon.png",
+      "!node_modules/koffi/vendor/**",
+      "!node_modules/koffi/doc/**"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "شاشة جوالي",
+      "runAfterFinish": true
+    }
+  }
+}
