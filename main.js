@@ -2,12 +2,16 @@
 // وتضيف ما لا يقدر عليه المتصفح: أي مقاس، تثبيت حقيقي على طرف الشاشة، فوق كل البرامج، التشغيل مع ويندوز.
 const { app, BrowserWindow, session, ipcMain, screen, shell, Menu } = require('electron');
 const appbar = require('./appbar');
+let autoUpdater = null;
+try { autoUpdater = require('electron-updater').autoUpdater; } catch (e) {}
 
 const START_URL = 'https://sahabpos.net/screen/?app=exe';
 const ORIGIN = 'https://sahabpos.net';
 let win = null;
 let docked = 'none';
 let lastFit = { ar: 0.45, headerH: 44 };
+let userWidth = 0;          // عرض اختاره المستخدم بسحب حافة النافذة وهي مثبتة
+let applying = false;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) { app.quit(); }
@@ -50,6 +54,11 @@ function createWindow() {
     if (input.type === 'keyDown' && input.key === 'F12' && input.control) win.webContents.openDevTools({ mode: 'detach' });
   });
   win.on('closed', () => { win = null; });
+  // سحب حافة النافذة وهي مثبتة: نحجز العرض الجديد فتتحرك البرامج الأخرى بجانبها
+  win.on('resized', () => {
+    if (applying || docked === 'none') return;
+    userWidth = win.getBounds().width; applyDock(docked);
+  });
   win.on('close', () => { try { appbar.undock(win); } catch (e) {} });
 }
 
@@ -64,13 +73,14 @@ function applyDock(side) {
   if (!win) return;
   const disp = screen.getDisplayMatching(win.getBounds());
   if (side === 'none') {
+    userWidth = 0;
     appbar.undock(win); docked = 'none';
     win.setAlwaysOnTop(false); win.setMovable(true); win.setResizable(true);
     applyFit(); return;
   }
   docked = side;
   win.setAlwaysOnTop(true, 'screen-saver'); win.setMovable(false);
-  const wDip = phoneWidth(disp.workArea);
+  const wDip = userWidth || phoneWidth(disp.workArea);
   // AppBar يعمل بالبكسل الحقيقي
   const physBounds = screen.dipToScreenRect(win, disp.bounds);
   const wPx = Math.round(wDip * disp.scaleFactor);
@@ -81,7 +91,7 @@ function applyDock(side) {
     const wa = disp.workArea;
     target = { x: side === 'left' ? wa.x : wa.x + wa.width - wDip, y: wa.y, width: wDip, height: wa.height };
   }
-  win.setBounds(target);
+  applying = true; win.setBounds(target); setTimeout(() => { applying = false; }, 400);
 }
 
 function applyFit() {
@@ -95,7 +105,12 @@ function applyFit() {
 }
 
 ipcMain.handle('jd:version', () => app.getVersion());
-ipcMain.handle('jd:fit', (e, ar, headerH) => { if (ar > 0.2 && ar < 3) lastFit = { ar, headerH: headerH || 44 }; applyFit(); return true; });
+ipcMain.handle('jd:fit', (e, ar, headerH) => {
+  const changed = Math.abs(ar - lastFit.ar) > 0.01;
+  if (ar > 0.2 && ar < 3) lastFit = { ar, headerH: headerH || 44 };
+  if (changed) userWidth = 0;        // تدوير الجوال: نرجع للمقاس المناسب
+  applyFit(); return true;
+});
 ipcMain.handle('jd:dock', (e, side) => { applyDock(['left', 'right'].includes(side) ? side : 'none'); return docked; });
 ipcMain.handle('jd:onTop', (e, on) => { if (win) win.setAlwaysOnTop(!!on); return !!on; });
 ipcMain.handle('jd:autostart', (e, on) => {
@@ -108,6 +123,13 @@ app.whenReady().then(() => {
   setupSession();
   createWindow();
   screen.on('display-metrics-changed', () => { if (docked !== 'none') setTimeout(() => applyDock(docked), 300); });
+  // تحديث البرنامج نفسه تلقائيًا: يُحمَّل بصمت ويُثبَّت عند الإغلاق التالي
+  if (autoUpdater && app.isPackaged) {
+    autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('update-downloaded', () => { if (win) win.webContents.executeJavaScript("try{log('⬇️ تحديث جديد لبرنامج ويندوز جاهز — يُثبَّت عند إغلاق البرنامج وفتحه')}catch(e){}").catch(() => {}); });
+    const check = () => autoUpdater.checkForUpdates().catch(() => {});
+    setTimeout(check, 15000); setInterval(check, 6 * 3600 * 1000);
+  }
 });
 app.on('before-quit', () => { try { if (win) appbar.undock(win); } catch (e) {} });
 app.on('window-all-closed', () => app.quit());

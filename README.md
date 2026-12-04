@@ -2,7 +2,7 @@
 
 عرض الجوال والتحكم به من الحاسوب عبر كابل USB، بدون أي برنامج آخر.
 
-**التحميل:** [JawaliScreen-Setup.exe](https://github.com/abdasd6900-cloud/jawali-screen/releases/download/jawali-desktop/JawaliScreen-Setup.exe)
+**التحميل:** [JawaliScreen-Setup.exe](https://github.com/abdasd6900-cloud/jawali-screen/releases/latest/download/JawaliScreen-Setup.exe)
 
 - نافذة بمقاس شاشة الجوال، تُثبَّت على طرف الشاشة (البرامج الأخرى تفتح بجانبها) وفوق كل البرامج.
 - البرنامج يفتح صفحة [sahabpos.net/screen](https://sahabpos.net/screen/)، فتصل كل التحديثات مباشرة بدون إعادة تثبيت.

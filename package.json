@@ -44,6 +44,14 @@
       "createStartMenuShortcut": true,
       "shortcutName": "شاشة جوالي",
       "runAfterFinish": true
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "abdasd6900-cloud",
+        "repo": "jawali-screen",
+        "releaseType": "release"
+      }
+    ]
   }
 }
