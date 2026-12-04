@@ -46,7 +46,7 @@ function createWindow() {
     webPreferences: { preload: __dirname + '/preload.js', contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   Menu.setApplicationMenu(null);
-  win.loadURL(START_URL);
+  win.loadURL(START_URL, { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' });
   // روابط خارج البرنامج (إعدادات ويندوز، GitHub...) تفتح في مكانها الطبيعي
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/screen')) { e.preventDefault(); shell.openExternal(url); } });
@@ -119,8 +119,11 @@ ipcMain.handle('jd:autostart', (e, on) => {
 });
 ipcMain.handle('jd:state', () => ({ docked, onTop: win ? win.isAlwaysOnTop() : false, autostart: app.getLoginItemSettings().openAtLogin, version: app.getVersion() }));
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   setupSession();
+  // امسح ذاكرة الصفحة (لا المفتاح ولا الإعدادات) ليصل أحدث تعديل عند كل فتح
+  try { await session.defaultSession.clearCache(); } catch (e) {}
+  try { await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }); } catch (e) {}
   createWindow();
   screen.on('display-metrics-changed', () => { if (docked !== 'none') setTimeout(() => applyDock(docked), 300); });
   // تحديث البرنامج نفسه تلقائيًا: يُحمَّل بصمت ويُثبَّت عند الإغلاق التالي
