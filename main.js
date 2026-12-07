@@ -31,9 +31,11 @@ function setupSession() {
     const d = (details.deviceList || []).find(isAdb);
     callback(d ? d.deviceId : undefined);
   });
-  ses.setDevicePermissionHandler(details => details.origin === ORIGIN || (details.origin || '').startsWith(ORIGIN));
-  ses.setPermissionCheckHandler((wc, permission, origin) => (origin || '').startsWith(ORIGIN));
-  ses.setPermissionRequestHandler((wc, permission, cb, details) => cb((details.requestingUrl || '').startsWith(ORIGIN)));
+  const ALLOWED = new Set(['usb', 'hid', 'serial', 'clipboard-read', 'clipboard-sanitized-write']);
+  const fromSite = u => (u || '').startsWith(ORIGIN);
+  ses.setDevicePermissionHandler(details => fromSite(details.origin));
+  ses.setPermissionCheckHandler((wc, permission, origin) => fromSite(origin) && ALLOWED.has(permission));
+  ses.setPermissionRequestHandler((wc, permission, cb, details) => cb(fromSite(details.requestingUrl) && ALLOWED.has(permission)));
 }
 
 function createWindow() {
