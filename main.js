@@ -138,10 +138,10 @@ ipcMain.handle('jd:state', () => ({ docked, onTop: win ? win.isAlwaysOnTop() : f
 
 app.whenReady().then(async () => {
   setupSession();
-  // امسح ذاكرة الصفحة (لا المفتاح ولا الإعدادات) ليصل أحدث تعديل عند كل فتح
-  try { await session.defaultSession.clearCache(); } catch (e) {}
-  try { await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] }); } catch (e) {}
+  // افتح النافذة فورًا (الصفحة تُحمَّل بترويسة no-cache فتصل أحدث نسخة بلا انتظار)،
+  // ثم امسح ذاكرة الصفحة في الخلفية دون تأخير الفتح
   createWindow();
+  session.defaultSession.clearCache().catch(() => {});
   screen.on('display-metrics-changed', () => { if (docked !== 'none') setTimeout(() => applyDock(docked), 300); });
   // تحديث البرنامج نفسه تلقائيًا: يُحمَّل بصمت ويُثبَّت عند الإغلاق التالي
   if (autoUpdater && app.isPackaged) {
