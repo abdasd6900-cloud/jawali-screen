@@ -18,3 +18,16 @@ contextBridge.exposeInMainWorld('jawaliDesktop', {
   onTcpData: (cb) => ipcRenderer.on('tcp:data', (e, id, bytes) => cb(id, bytes)),
   onTcpClose: (cb) => ipcRenderer.on('tcp:close', (e, id) => cb(id)),
 });
+// (19/12) محاكي سحاب: أزراره صارت بتبويب «المحاكي» بشاشة جوالي.
+contextBridge.exposeInMainWorld('jawaliEmulator', {
+  status: () => ipcRenderer.invoke('emu:status'),
+  accept: () => ipcRenderer.invoke('emu:accept'),
+  install: () => ipcRenderer.invoke('emu:install'),
+  accel: () => ipcRenderer.invoke('emu:accel'),
+  start: (visible) => ipcRenderer.invoke('emu:start', !!visible),
+  stop: () => ipcRenderer.invoke('emu:stop'),
+  show: (visible) => ipcRenderer.invoke('emu:show', !!visible),
+  mode: (m) => ipcRenderer.invoke('emu:mode', m),
+  autostart: (on) => ipcRenderer.invoke('emu:autostart', !!on),
+  installSahab: () => ipcRenderer.invoke('jd:emuInstallSahab'),
+});

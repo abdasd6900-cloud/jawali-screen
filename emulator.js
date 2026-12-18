@@ -18,7 +18,8 @@ const IMG_REPO = REPO + 'sys-img/google_apis/';
 const API = 34;
 const AVD = 'sahab';
 const SERIAL = 'emulator-5554';
-const MODES = { phone: { w: 720, h: 1280, dpi: 320 }, tablet: { w: 1280, h: 800, dpi: 213 } };
+// (19/12 «أخف على البطارية»): شاشة أصغر = رسم أقل. بيكفي للواتساب وسحاب.
+const MODES = { phone: { w: 540, h: 960, dpi: 240 }, tablet: { w: 1024, h: 640, dpi: 160 } };
 
 let log = () => {};
 let note = () => {};            // سطر لسجل شاشة جوالي (من main.js)
@@ -171,7 +172,9 @@ function makeAvd(mode) {
     'hw.ramSize': '2048', 'vm.heapSize': '256', 'hw.lcd.width': String(m.w), 'hw.lcd.height': String(m.h), 'hw.lcd.density': String(m.dpi),
     'image.sysdir.1': `system-images\\android-${API}\\google_apis\\x86_64\\`, 'tag.id': 'google_apis', 'tag.display': 'Google APIs',
     'disk.dataPartition.size': '6G', 'hw.keyboard': 'yes', 'hw.gpu.enabled': 'yes', 'hw.gpu.mode': 'auto', 'hw.audioInput': 'no', 'hw.audioOutput': 'no',
-    'hw.camera.back': 'none', 'hw.camera.front': 'none', 'hw.sensors.orientation': 'yes', 'showDeviceFrame': 'no', 'PlayStore.enabled': 'false',
+    'hw.camera.back': 'none', 'hw.camera.front': 'none', 'hw.sensors.orientation': 'no', 'hw.accelerometer': 'no', 'hw.gyroscope': 'no',
+    'hw.gps': 'no', 'hw.sensors.proximity': 'no', 'hw.sensors.light': 'no', 'hw.sensors.pressure': 'no', 'hw.sensors.humidity': 'no',
+    'hw.sensors.magnetic_field': 'no', 'hw.sensors.temperature': 'no', 'hw.battery': 'yes', 'showDeviceFrame': 'no', 'PlayStore.enabled': 'false',
     'fastboot.forceColdBoot': 'no', 'fastboot.forceFastBoot': 'yes',
   };
   fs.writeFileSync(path.join(dir, 'config.ini'), Object.entries(cfg).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
@@ -198,7 +201,8 @@ async function start(visible) {
   makeAvd(c.mode || 'phone');
   const m = MODES[c.mode] || MODES.phone;
   const args = ['-avd', AVD, '-no-boot-anim', '-no-audio', '-memory', '2048', '-cores', '2', '-skin', `${m.w}x${m.h}`, '-port', '5554'];
-  if (!visible) args.push('-qt-hide-window');
+  // مخفي = بدون نافذة أصلاً (-no-window): ما في رسم للشاشة على الحاسوب، أخف بكتير من نافذة مخفية.
+  if (!visible) args.push('-no-window');
   wantRunning = true;
   say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}${visible ? '، ظاهر' : '، مخفي'})`);
   proc = spawn(emuExe(), args, { env: env(), windowsHide: !visible, detached: false });
@@ -214,10 +218,22 @@ async function start(visible) {
   for (let i = 0; i < 60; i++) {           // لحد 5 دقائق أول مرة (الإقلاع من الصفر)
     await new Promise((r) => setTimeout(r, 5000));
     if (!proc) return false;
-    if (await booted()) { lastBootOkAt = Date.now(); say('running', 'المحاكي اشتغل ✅'); return true; }
+    if (await booted()) { lastBootOkAt = Date.now(); say('running', 'المحاكي اشتغل ✅'); await lighten(); return true; }
   }
   say('error', 'المحاكي ما خلّص الإقلاع خلال 5 دقائق');
   return false;
+}
+
+/** (19/12) أخف على الحاسوب والبطارية: بلا حركات (أنيميشن) جوّا أندرويد. كل خطوة ونتيجتها بالسجل. */
+async function lighten() {
+  const cmds = [
+    ['settings', 'put', 'global', 'window_animation_scale', '0'],
+    ['settings', 'put', 'global', 'transition_animation_scale', '0'],
+    ['settings', 'put', 'global', 'animator_duration_scale', '0'],
+  ];
+  let bad = 0;
+  for (const c of cmds) { const r = await adb(['shell', ...c], 15000); if (!r.ok) bad++; }
+  log('emulator', bad ? `تخفيف المحاكي: ${bad} من ${cmds.length} إعدادات ما انطبقت` : 'تخفيف المحاكي: الحركات انطفت');
 }
 
 async function stop() {

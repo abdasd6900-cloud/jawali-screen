@@ -173,6 +173,15 @@ ipcMain.handle('jd:health', async () => {
   return out;
 });
 ipcMain.handle('jd:openSahab', () => { openSahab(); return true; });
+// (19/12) أزرار المحاكي صارت بشاشة جوالي؛ تثبيت نسخة سحاب بدّه روابط من حساب سحاب — فبتطلبها نافذة سحاب.
+ipcMain.handle('jd:emuInstallSahab', async () => {
+  if (!sahabWin || sahabWin.isDestroyed()) { logLine('emulator', 'تثبيت سحاب على المحاكي: نافذة سحاب مسكّرة'); return 'افتح سحاب أول (زر «سحاب» فوق) وجرّب كمان مرة'; }
+  try {
+    const r = await sahabWin.webContents.executeJavaScript('(window.__emuInstallLatest ? window.__emuInstallLatest(true) : Promise.resolve("سحاب لسا ما حمّل — استنى دقيقة وجرّب"))', true);
+    logLine('emulator', 'تثبيت سحاب على المحاكي: ' + String(r));
+    return String(r);
+  } catch (x) { logLine('emulator', 'تثبيت سحاب على المحاكي فشل: ' + String(x && x.message || x)); return 'ما زبط: ' + String(x && x.message || x).slice(0, 150); }
+});
 ipcMain.handle('jd:fit', (e, ar, headerH) => {
   const changed = Math.abs(ar - lastFit.ar) > 0.01;
   if (ar > 0.2 && ar < 3) lastFit = { ar, headerH: headerH || 44 };
