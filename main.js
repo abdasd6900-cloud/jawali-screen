@@ -26,6 +26,7 @@ app.on('second-instance', () => {
 
 // ---- سحاب على الحاسوب (18/12): نافذة سحاب الكاملة، ومعها محرك مواقع الشركات (portal.js) ----
 const SAHAB_URL = 'https://sahabpos.net/';
+const MANUAL_URL = 'https://github.com/abdasd6900-cloud/jawali-screen/releases/latest/download/JawaliScreen-Setup.exe';
 let sahabWin = null;
 function logLine(place, msg) {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'sahab-pc.log'), `${new Date().toISOString()} [${place}] ${msg}\n`); } catch (e) {}
@@ -33,9 +34,10 @@ function logLine(place, msg) {
 function openSahab() {
   if (sahabWin && !sahabWin.isDestroyed()) { if (sahabWin.isMinimized()) sahabWin.restore(); sahabWin.show(); sahabWin.focus(); return; }
   sahabWin = new BrowserWindow({
-    width: 1280, height: 860, title: 'سحاب', icon: __dirname + '/build/icon.png', autoHideMenuBar: true,
+    width: 1280, height: 860, title: 'سحاب — v' + app.getVersion(), icon: __dirname + '/build/icon.png', autoHideMenuBar: true,
     webPreferences: { preload: __dirname + '/preload-sahab.js', contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
+  sahabWin.on('page-title-updated', (e) => e.preventDefault());
   sahabWin.loadURL(SAHAB_URL, { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' });
   sahabWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   sahabWin.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN)) { e.preventDefault(); shell.openExternal(url); } });
@@ -73,11 +75,12 @@ function createWindow() {
   win = new BrowserWindow({
     width: w, height: h, x: wa.x + wa.width - w - 8, y: wa.y,
     minWidth: 160, minHeight: 300,
-    title: 'شاشة جوالي', icon: __dirname + '/build/icon.png',
+    title: 'شاشة جوالي — v' + app.getVersion(), icon: __dirname + '/build/icon.png',
     backgroundColor: '#0f1115', autoHideMenuBar: true,
     webPreferences: { preload: __dirname + '/preload.js', contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   Menu.setApplicationMenu(null);
+  win.on('page-title-updated', (e) => e.preventDefault());
   win.loadURL(START_URL, { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' });
   // روابط خارج البرنامج (إعدادات ويندوز، GitHub...) تفتح في مكانها الطبيعي
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
@@ -179,11 +182,42 @@ app.whenReady().then(async () => {
   session.defaultSession.clearCache().catch(() => {});
   screen.on('display-metrics-changed', () => { if (docked !== 'none') setTimeout(() => applyDock(docked), 300); });
   // تحديث البرنامج نفسه تلقائيًا: يُحمَّل بصمت ويُثبَّت عند الإغلاق التالي
+  // (18/12) كل خطوة بالتحديث تنكتب: على الشاشة + سجل شاشة جوالي (jawali_logs) + ملف sahab-pc.log
+  const upd = (msg, show) => {
+    logLine('update', msg);
+    const js = show ? `try{log(${JSON.stringify(msg)})}catch(e){}` : `try{report('update', ${JSON.stringify(msg)})}catch(e){}`;
+    // الصفحة لسا ما تحمّلت؟ نخزّن الرسالة ونبعتها أول ما تجهز (ما تضيع)
+    if (!win || win.isDestroyed()) return;
+    if (win.webContents.isLoading()) { updQ.push(js); return; }
+    win.webContents.executeJavaScript(js).catch(() => {});
+  };
+  const updQ = [];
+  if (win) win.webContents.on('did-finish-load', () => {
+    for (const js of updQ.splice(0)) win.webContents.executeJavaScript(js).catch(() => {});
+  });
+  upd('نسخة البرنامج v' + app.getVersion(), false);
+  if (!app.isPackaged) upd('البرنامج غير مثبّت (نسخة تطوير) — لا تحديث تلقائي', false);
+  else if (!autoUpdater) upd('⚠️ أداة التحديث غير موجودة بالبرنامج — نزّل النسخة الجديدة يدويًا: ' + MANUAL_URL, true);
   if (autoUpdater && app.isPackaged) {
     autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.on('update-downloaded', () => { if (win) win.webContents.executeJavaScript("try{log('⬇️ تحديث جديد لبرنامج ويندوز جاهز — يُثبَّت عند إغلاق البرنامج وفتحه')}catch(e){}").catch(() => {}); });
-    const check = () => autoUpdater.checkForUpdates().catch(() => {});
+    let lastPct = -1, fails = 0;
+    autoUpdater.on('checking-for-update', () => upd('فحص تحديث البرنامج…', false));
+    autoUpdater.on('update-not-available', (i) => { fails = 0; upd('لا تحديث — البرنامج على آخر نسخة v' + app.getVersion() + (i && i.version ? ` (المنشورة v${i.version})` : ''), false); });
+    autoUpdater.on('update-available', (i) => upd(`⬇️ في نسخة جديدة v${i && i.version} — عم تتحمّل…`, true));
+    autoUpdater.on('download-progress', (p) => {
+      const pct = Math.floor((p && p.percent) || 0);
+      if (pct >= lastPct + 25 || pct === 100) { lastPct = pct; upd(`تحميل التحديث ${pct}%`, false); }
+    });
+    autoUpdater.on('update-downloaded', (i) => { fails = 0; upd(`✅ التحديث v${i && i.version} جاهز — يُثبَّت عند إغلاق البرنامج وفتحه`, true); });
+    autoUpdater.on('error', (e) => {
+      fails++;
+      upd(`❌ تحديث البرنامج فشل (${fails}): ${(e && e.message || String(e)).slice(0, 300)}`, fails >= 3);
+      if (fails === 3) upd('نزّل النسخة الجديدة يدويًا وثبّتها فوق القديمة: ' + MANUAL_URL, true);
+    });
+    const check = () => { lastPct = -1; autoUpdater.checkForUpdates().catch(() => {}); };
     setTimeout(check, 15000); setInterval(check, 6 * 3600 * 1000);
+    // بعد فشل: محاولة كل ساعة بدل 6 ساعات
+    setInterval(() => { if (fails > 0) check(); }, 3600 * 1000);
   }
 });
 app.on('before-quit', () => { app.isQuitting = true; try { if (win) appbar.undock(win); } catch (e) {} });
