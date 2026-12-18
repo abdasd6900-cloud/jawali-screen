@@ -16,6 +16,9 @@
     "files": [
       "main.js",
       "preload.js",
+      "preload-sahab.js",
+      "preload-portal.js",
+      "portal.js",
       "appbar.js",
       "package.json",
       "build/icon.png",
