@@ -32,3 +32,10 @@ contextBridge.exposeInMainWorld('jawaliEmulator', {
   installSahab: () => ipcRenderer.invoke('jd:emuInstallSahab'),
   primary: (want) => ipcRenderer.invoke('jd:primaryDevice', want),   // بدون قيمة = اقرأ بس
 });
+// (19/12) مواقع الشركات (الشحن من الحاسوب): عرض مباشر للمشاهدة بس.
+contextBridge.exposeInMainWorld('jawaliPortals', {
+  list: () => ipcRenderer.invoke('portal:list'),
+  peek: (key, width, quality) => ipcRenderer.invoke('portal:peek', key, width, quality),
+  open: (key) => ipcRenderer.invoke('portal:open', key),
+  live: () => ipcRenderer.invoke('jd:portalLive'),
+});

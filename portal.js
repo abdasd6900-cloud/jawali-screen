@@ -104,6 +104,30 @@ function setup(logFn) {
       return sized.toJPEG(Math.max(20, Math.min(95, Number(quality) || 55))).toString('base64');
     } catch (x) { return null; }
   });
+  // (19/12) العرض المباشر بشاشة جوالي: صورة صفحة شركة معيّنة بدون ما يتغيّر التبويب الشغّال (العملية ما بتتأثر).
+  ipcMain.handle('portal:list', (e) => {
+    if (!fromSahab(e)) return { tabs: [], active: '' };
+    return { active: activeKey, tabs: [...tabs.entries()].filter(([k, w]) => k !== 'main' && !w.isDestroyed()).map(([k, w]) => ({ key: k, label: LABELS[k] || k, url: w.webContents.getURL(), loading: w.webContents.isLoading() })) };
+  });
+  ipcMain.handle('portal:peek', async (e, key, width, quality) => {
+    if (!fromSahab(e)) return null;
+    const w = tabs.get(String(key));
+    if (!w || w.isDestroyed()) return null;
+    try {
+      const img = await w.webContents.capturePage();
+      if (img.isEmpty()) return null;
+      const sized = width && img.getSize().width > width ? img.resize({ width: Math.round(width) }) : img;
+      return sized.toJPEG(Math.max(20, Math.min(90, Number(quality) || 60))).toString('base64');
+    } catch (x) { return null; }
+  });
+  // «افتح للدخول»: نافذة الشركة نفسها قدامك (إنت بتدخل وبتكتب الكود) — بدون تبديل التبويب الشغّال.
+  ipcMain.handle('portal:open', (e, key) => {
+    if (!fromSahab(e)) return false;
+    const w = tabs.get(String(key));
+    if (!w || w.isDestroyed()) return false;
+    w.show(); w.focus(); log('portal', `فتح نافذة ${LABELS[key] || key} للدخول من شاشة جوالي`);
+    return true;
+  });
   // كلمات سر مواقع الشركات: مشفّرة بويندوز (DPAPI) على هذا الحاسوب فقط، لا تُرسل لأي مكان
   ipcMain.handle('vault:get', (e, k) => {
     if (!fromSahab(e) || !safeStorage.isEncryptionAvailable()) return null;

@@ -185,6 +185,14 @@ ipcMain.handle('jd:primaryDevice', async (e, want) => {
     return { ok: true, value: r.value };
   } catch (x) { logLine('emulator', 'تغيير الجهاز الأساسي فشل: ' + String(x && x.message || x)); return { ok: false, msg: String(x && x.message || x).slice(0, 150) }; }
 });
+// (19/12) شو بيصير على مواقع الشركات هلا (الطابور وآخر خطوة) — من نافذة سحاب، للعرض المباشر بشاشة جوالي.
+ipcMain.handle('jd:portalLive', async () => {
+  if (!sahabWin || sahabWin.isDestroyed()) return { ok: false, msg: 'نافذة سحاب مسكّرة — الشحن واقف' };
+  try {
+    const r = await sahabWin.webContents.executeJavaScript('(window.__portalLive ? window.__portalLive() : null)', true);
+    return r ? { ok: true, ...r } : { ok: false, msg: 'سحاب لسا ما حمّل' };
+  } catch (x) { return { ok: false, msg: String(x && x.message || x).slice(0, 150) }; }
+});
 ipcMain.handle('jd:emuInstallSahab', async () => {
   if (!sahabWin || sahabWin.isDestroyed()) { logLine('emulator', 'تثبيت سحاب على المحاكي: نافذة سحاب مسكّرة'); return 'افتح سحاب أول (زر «سحاب» فوق) وجرّب كمان مرة'; }
   try {
