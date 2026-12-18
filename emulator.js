@@ -1,0 +1,309 @@
+// «محاكي سحاب»: محاكي أندرويد الرسمي من جوجل، بلا إعلانات، يديره البرنامج نفسه (owner 18/12).
+//  · التنزيل أول مرة: المحاكي + أدوات adb + نظام أندرويد 14 «Google APIs» (x86_64) من خوادم جوجل، مع التحقق من
+//    بصمة كل ملف (sha1) ويكمّل من مكانه إذا انقطع النت. التنزيل ما ببلش إلا بعد موافقة صاحب المحل على رخصة جوجل.
+//  · وضعين: «جوال» (720×1280 طولي) و«آيباد» (1280×800 عرضي) — تبديل الوضع = إعادة تشغيل بالحجم الجديد.
+//  · مخفي افتراضياً؛ «إظهار» بيعيد تشغيله ظاهر (بيفتح من اللقطة المحفوظة بثواني).
+//  · كل دقيقة: إذا وقف بيرجّعه، وكل شي بالسجل (sahab-pc.log + سجل شاشة جوالي).
+//  · تثبيت/تحديث سحاب عليه: آخر نسخة APK من السيرفر (أجزاء + بصمة sha256)، بـ adb install -r (البيانات بتضل).
+const { app, ipcMain } = require('electron');
+const { execFile, spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const crypto = require('crypto');
+
+const ORIGIN = 'https://sahabpos.net';
+const REPO = 'https://dl.google.com/android/repository/';
+const IMG_REPO = REPO + 'sys-img/google_apis/';
+const API = 34;
+const AVD = 'sahab';
+const SERIAL = 'emulator-5554';
+const MODES = { phone: { w: 720, h: 1280, dpi: 320 }, tablet: { w: 1280, h: 800, dpi: 213 } };
+
+let log = () => {};
+let note = () => {};            // سطر لسجل شاشة جوالي (من main.js)
+let proc = null;                // عملية المحاكي
+let state = { phase: 'idle', pct: 0, msg: '' };
+let wantRunning = false;
+let lastBootOkAt = 0;
+
+const root = () => path.join(app.getPath('userData'), 'android');
+const sdk = () => path.join(root(), 'sdk');
+const avdHome = () => path.join(root(), 'avd');
+const cfgFile = () => path.join(root(), 'sahab-emulator.json');
+const emuExe = () => path.join(sdk(), 'emulator', 'emulator.exe');
+const adbExe = () => path.join(sdk(), 'platform-tools', 'adb.exe');
+const imgDir = () => path.join(sdk(), 'system-images', 'android-' + API, 'google_apis', 'x86_64');
+
+function readCfg() { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf8')); } catch (e) { return {}; } }
+function writeCfg(c) { fs.mkdirSync(root(), { recursive: true }); fs.writeFileSync(cfgFile(), JSON.stringify(c, null, 1)); }
+function say(phase, msg, pct) {
+  state = { phase, pct: pct == null ? state.pct : pct, msg };
+  log('emulator', `${phase}: ${msg}`);
+  if (phase !== 'download') note(`المحاكي: ${msg}`);
+}
+const env = () => ({ ...process.env, ANDROID_SDK_ROOT: sdk(), ANDROID_HOME: sdk(), ANDROID_AVD_HOME: avdHome(), ANDROID_EMULATOR_HOME: root() });
+
+function run(file, args, timeoutMs) {
+  return new Promise((resolve) => {
+    execFile(file, args, { env: env(), timeout: timeoutMs || 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, out: String(stdout || ''), err: String(stderr || (err && err.message) || '') });
+    });
+  });
+}
+const adb = (args, t) => run(adbExe(), ['-s', SERIAL, ...args], t);
+
+function get(url) {
+  return new Promise((resolve, reject) => {
+    https.get(url, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); return resolve(get(res.headers.location)); }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode + ' ' + url)); }
+      const chunks = []; res.on('data', (c) => chunks.push(c)); res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    }).on('error', reject);
+  });
+}
+
+/** One file, resumed where it stopped (Range), its sha1 checked; progress into state. */
+function download(url, dest, sha1, label, from, span) {
+  return new Promise((resolve, reject) => {
+    const part = dest + '.part';
+    let have = 0; try { have = fs.statSync(part).size; } catch (e) {}
+    const go = (u) => {
+      const req = https.get(u, { headers: have ? { Range: `bytes=${have}-` } : {} }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); return go(res.headers.location); }
+        if (res.statusCode === 200 && have) have = 0;        // الخادم ما بيدعم الإكمال: من الأول
+        if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+        const total = have + Number(res.headers['content-length'] || 0);
+        const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
+        let got = have, lastPct = -1;
+        res.on('data', (c) => {
+          got += c.length;
+          const p = total ? Math.floor(from + span * got / total) : state.pct;
+          if (p !== lastPct) { lastPct = p; state = { phase: 'download', pct: p, msg: `تنزيل ${label}: ${Math.round(got / 1048576)} من ${Math.round(total / 1048576)} MB` }; }
+        });
+        res.pipe(out);
+        out.on('finish', () => {
+          if (sha1) {
+            const h = crypto.createHash('sha1'); const s = fs.createReadStream(part);
+            s.on('data', (d) => h.update(d)); s.on('error', reject);
+            s.on('end', () => {
+              if (h.digest('hex').toLowerCase() !== String(sha1).toLowerCase()) { try { fs.unlinkSync(part); } catch (e) {} return reject(new Error(`بصمة ${label} غلط — انحذف وبينعاد تنزيله`)); }
+              fs.renameSync(part, dest); resolve();
+            });
+          } else { fs.renameSync(part, dest); resolve(); }
+        });
+        res.on('error', reject);
+      });
+      req.on('error', reject);
+      req.setTimeout(60000, () => req.destroy(new Error('النت وقف أكتر من دقيقة — بيكمّل من مكانه بالمحاولة الجاية')));
+    };
+    go(url);
+  });
+}
+
+/** Windows' own «tar» opens zip files (Windows 10 1803+). */
+async function unzip(zip, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const r = await run('tar', ['-xf', zip, '-C', dir], 20 * 60000);
+  if (!r.ok) throw new Error('فك الضغط فشل: ' + r.err.slice(0, 200));
+}
+
+/** The newest stable package of a path in Google's list: {url, sha1, size, rev}. */
+function pick(xml, pkgPath, base) {
+  const re = new RegExp('<remotePackage path="' + pkgPath.replace(/[;.]/g, (c) => '\\' + c) + '"[^>]*>([\\s\\S]*?)</remotePackage>', 'g');
+  let best = null, m;
+  while ((m = re.exec(xml))) {
+    const b = m[1];
+    if (!/<channelRef ref="channel-0"\s*\/>/.test(b)) continue;
+    const num = (t) => Number((b.match(new RegExp('<' + t + '>(\\d+)</' + t + '>')) || [])[1] || 0);
+    const rev = num('major') * 1e6 + num('minor') * 1e3 + num('micro');
+    const arcs = b.match(/<archive>[\s\S]*?<\/archive>/g) || [];
+    const arc = arcs.find((a) => /<host-os>windows<\/host-os>/.test(a) && (!/<host-arch>/.test(a) || /<host-arch>x64<\/host-arch>/.test(a)))
+      || arcs.find((a) => !/<host-os>/.test(a));
+    if (!arc) continue;
+    const url = (arc.match(/<url>([^<]+)<\/url>/) || [])[1];
+    const sha1 = (arc.match(/<checksum[^>]*>([0-9a-f]{40})<\/checksum>/i) || [])[1];
+    const size = Number((arc.match(/<size>(\d+)<\/size>/) || [])[1] || 0);
+    if (url && (!best || rev > best.rev)) best = { url: /^https?:/.test(url) ? url : base + url, sha1, size, rev };
+  }
+  return best;
+}
+
+async function install() {
+  const c = readCfg();
+  if (!c.licenseAccepted) throw new Error('لازم توافق على رخصة جوجل أول');
+  fs.mkdirSync(sdk(), { recursive: true });
+  fs.mkdirSync(path.join(sdk(), 'platforms'), { recursive: true });   // المحاكي بيدوّر على هالمجلد ولو فاضي
+  const tmp = path.join(root(), 'downloads'); fs.mkdirSync(tmp, { recursive: true });
+  say('download', 'بجيب قائمة جوجل', 1);
+  const xml = await get(REPO + 'repository2-3.xml');
+  const imgXml = await get(IMG_REPO + 'sys-img2-3.xml');
+  const emu = pick(xml, 'emulator', REPO);
+  const pt = pick(xml, 'platform-tools', REPO);
+  const img = pick(imgXml, `system-images;android-${API};google_apis;x86_64`, IMG_REPO);
+  if (!emu || !pt || !img) throw new Error('ما لقيت الملفات بقائمة جوجل (' + [!emu && 'المحاكي', !pt && 'adb', !img && 'النظام'].filter(Boolean).join('، ') + ')');
+  log('emulator', `الملفات: ${emu.url} · ${pt.url} · ${img.url}`);
+  const steps = [
+    { it: pt, label: 'أدوات adb', dir: sdk(), check: adbExe(), from: 2, span: 6 },
+    { it: emu, label: 'المحاكي', dir: sdk(), check: emuExe(), from: 8, span: 30 },
+    { it: img, label: 'نظام أندرويد', dir: path.dirname(imgDir()), check: path.join(imgDir(), 'system.img'), from: 38, span: 55 },
+  ];
+  for (const s of steps) {
+    if (fs.existsSync(s.check)) continue;
+    const zip = path.join(tmp, path.basename(s.it.url));
+    if (!fs.existsSync(zip)) await download(s.it.url, zip, s.it.sha1, s.label, s.from, s.span);
+    say('install', `بفك ${s.label}`, s.from + s.span);
+    await unzip(zip, s.dir);
+    if (!fs.existsSync(s.check)) throw new Error(`${s.label} انفك بس ما لقيت ${path.basename(s.check)}`);
+    try { fs.unlinkSync(zip); } catch (e) {}
+  }
+  makeAvd(c.mode || 'phone');
+  say('ready', 'المحاكي جاهز', 100);
+}
+
+function makeAvd(mode) {
+  const m = MODES[mode] || MODES.phone;
+  const dir = path.join(avdHome(), AVD + '.avd');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(avdHome(), AVD + '.ini'), `avd.ini.encoding=UTF-8\npath=${dir}\npath.rel=avd\\${AVD}.avd\ntarget=android-${API}\n`);
+  const cfg = {
+    'AvdId': AVD, 'avd.ini.displayname': 'Sahab', 'abi.type': 'x86_64', 'hw.cpu.arch': 'x86_64', 'hw.cpu.ncore': '2',
+    'hw.ramSize': '2048', 'vm.heapSize': '256', 'hw.lcd.width': String(m.w), 'hw.lcd.height': String(m.h), 'hw.lcd.density': String(m.dpi),
+    'image.sysdir.1': `system-images\\android-${API}\\google_apis\\x86_64\\`, 'tag.id': 'google_apis', 'tag.display': 'Google APIs',
+    'disk.dataPartition.size': '6G', 'hw.keyboard': 'yes', 'hw.gpu.enabled': 'yes', 'hw.gpu.mode': 'auto', 'hw.audioInput': 'no', 'hw.audioOutput': 'no',
+    'hw.camera.back': 'none', 'hw.camera.front': 'none', 'hw.sensors.orientation': 'yes', 'showDeviceFrame': 'no', 'PlayStore.enabled': 'false',
+    'fastboot.forceColdBoot': 'no', 'fastboot.forceFastBoot': 'yes',
+  };
+  fs.writeFileSync(path.join(dir, 'config.ini'), Object.entries(cfg).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
+}
+
+async function accelCheck() {
+  if (!fs.existsSync(emuExe())) return { ok: false, msg: 'المحاكي مش منزّل' };
+  const r = await run(emuExe(), ['-accel-check'], 60000);
+  const out = (r.out + r.err).trim();
+  const ok = /is installed and usable|accel:\s*0/i.test(out) && !/not|unusable|disabled/i.test(out.split('\n').slice(-2).join(' '));
+  log('emulator', 'فحص التسريع: ' + out.replace(/\s+/g, ' ').slice(0, 300));
+  return { ok, msg: ok ? 'التسريع شغّال ✅' : 'ميزة «Windows Hypervisor Platform» مش مفعّلة بويندوز', detail: out.slice(0, 600) };
+}
+
+async function booted() {
+  const r = await adb(['shell', 'getprop', 'sys.boot_completed'], 15000);
+  return r.ok && r.out.trim() === '1';
+}
+
+async function start(visible) {
+  const c = readCfg();
+  if (!fs.existsSync(emuExe()) || !fs.existsSync(path.join(imgDir(), 'system.img'))) { say('error', 'المحاكي مش منزّل بعد'); return false; }
+  if (proc) return true;
+  makeAvd(c.mode || 'phone');
+  const m = MODES[c.mode] || MODES.phone;
+  const args = ['-avd', AVD, '-no-boot-anim', '-no-audio', '-memory', '2048', '-cores', '2', '-skin', `${m.w}x${m.h}`, '-port', '5554'];
+  if (!visible) args.push('-qt-hide-window');
+  wantRunning = true;
+  say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}${visible ? '، ظاهر' : '، مخفي'})`);
+  proc = spawn(emuExe(), args, { env: env(), windowsHide: !visible, detached: false });
+  let tail = '';
+  const keep = (d) => { tail = (tail + String(d)).slice(-3000); };
+  proc.stdout.on('data', keep); proc.stderr.on('data', keep);
+  proc.on('exit', (code) => {
+    proc = null;
+    say(wantRunning ? 'error' : 'stopped', wantRunning ? `المحاكي سكّر لحاله (رمز ${code}) — بيرجع يشتغل بعد دقيقة` : 'المحاكي انطفى');
+    if (wantRunning) log('emulator', 'آخر كلام المحاكي: ' + tail.replace(/\s+/g, ' ').slice(-1500));
+  });
+  await run(adbExe(), ['start-server'], 30000);
+  for (let i = 0; i < 60; i++) {           // لحد 5 دقائق أول مرة (الإقلاع من الصفر)
+    await new Promise((r) => setTimeout(r, 5000));
+    if (!proc) return false;
+    if (await booted()) { lastBootOkAt = Date.now(); say('running', 'المحاكي اشتغل ✅'); return true; }
+  }
+  say('error', 'المحاكي ما خلّص الإقلاع خلال 5 دقائق');
+  return false;
+}
+
+async function stop() {
+  wantRunning = false;
+  if (!proc) return true;
+  await adb(['emu', 'kill'], 30000);          // بيحفظ لقطة للفتح السريع
+  for (let i = 0; i < 20 && proc; i++) await new Promise((r) => setTimeout(r, 1000));
+  if (proc) { try { proc.kill(); } catch (e) {} }
+  return true;
+}
+
+/** The newest Sahab APK (parts + sha256 from the server, signed links made by the page) installed with -r. */
+async function installApk(urls, sha256, size) {
+  if (!(await booted())) return { ok: false, msg: 'المحاكي مش شغّال' };
+  const dir = path.join(root(), 'apk'); fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'sahab.apk');
+  const out = fs.createWriteStream(file);
+  const h = crypto.createHash('sha256');
+  let got = 0;
+  for (let i = 0; i < urls.length; i++) {
+    state = { phase: 'apk', pct: Math.floor(100 * i / urls.length), msg: `تنزيل نسخة سحاب: الجزء ${i + 1}/${urls.length}` };
+    const buf = await new Promise((resolve, reject) => {
+      const go = (u) => https.get(u, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); return go(res.headers.location); }
+        if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+        const c = []; res.on('data', (d) => c.push(d)); res.on('end', () => resolve(Buffer.concat(c))); res.on('error', reject);
+      }).on('error', reject);
+      go(urls[i]);
+    });
+    h.update(buf); out.write(buf); got += buf.length;
+  }
+  await new Promise((r) => out.end(r));
+  if (sha256 && h.digest('hex').toLowerCase() !== String(sha256).toLowerCase()) return { ok: false, msg: 'بصمة النسخة غلط — ما تثبّتت' };
+  if (size && got !== size) return { ok: false, msg: `حجم النسخة غلط (${got} بدل ${size})` };
+  say('apk', 'بثبّت نسخة سحاب على المحاكي');
+  const r = await adb(['install', '-r', '-g', file], 10 * 60000);
+  const ok = /Success/.test(r.out);
+  say(ok ? 'running' : 'error', ok ? 'نسخة سحاب الجديدة تثبّتت على المحاكي ✅' : 'تثبيت سحاب فشل: ' + (r.out + r.err).replace(/\s+/g, ' ').slice(0, 200));
+  if (ok) { const c = readCfg(); c.apkSha = sha256; writeCfg(c); await adb(['shell', 'monkey', '-p', 'com.sahab.pos', '-c', 'android.intent.category.LAUNCHER', '1'], 30000); }
+  return { ok, msg: state.msg };
+}
+
+function setup(logFn, noteFn) {
+  log = logFn || log; note = noteFn || note;
+  const guard = (e) => { try { return (e.senderFrame ? e.senderFrame.url : e.sender.getURL()).startsWith(ORIGIN); } catch (x) { return false; } };
+  ipcMain.handle('emu:status', async (e) => {
+    if (!guard(e)) return null;
+    const c = readCfg();
+    return { ...state, installed: fs.existsSync(emuExe()) && fs.existsSync(path.join(imgDir(), 'system.img')), running: !!proc, booted: proc ? await booted() : false,
+      mode: c.mode || 'phone', licenseAccepted: !!c.licenseAccepted, autoStart: c.autoStart !== false, apkSha: c.apkSha || '' };
+  });
+  ipcMain.handle('emu:accept', (e) => { if (!guard(e)) return false; const c = readCfg(); c.licenseAccepted = true; c.acceptedAt = new Date().toISOString(); writeCfg(c); log('emulator', 'صاحب المحل وافق على رخصة أدوات أندرويد من جوجل'); return true; });
+  ipcMain.handle('emu:install', async (e) => {
+    if (!guard(e)) return { ok: false };
+    try { await install(); return { ok: true }; } catch (x) { say('error', 'التنزيل/التجهيز: ' + String(x.message || x)); return { ok: false, msg: state.msg }; }
+  });
+  ipcMain.handle('emu:accel', async (e) => (guard(e) ? accelCheck() : null));
+  ipcMain.handle('emu:start', async (e, visible) => (guard(e) ? start(!!visible) : false));
+  ipcMain.handle('emu:stop', async (e) => (guard(e) ? stop() : false));
+  ipcMain.handle('emu:show', async (e, visible) => { if (!guard(e)) return false; await stop(); return start(!!visible); });
+  ipcMain.handle('emu:mode', async (e, mode) => {
+    if (!guard(e) || !MODES[mode]) return false;
+    const c = readCfg(); c.mode = mode; writeCfg(c);
+    say('mode', mode === 'tablet' ? 'وضع آيباد (1280×800)' : 'وضع جوال (720×1280)');
+    if (proc) { await stop(); return start(false); }
+    return true;
+  });
+  ipcMain.handle('emu:autostart', (e, on) => { if (!guard(e)) return false; const c = readCfg(); c.autoStart = !!on; writeCfg(c); return true; });
+  ipcMain.handle('emu:apk', async (e, urls, sha256, size) => (guard(e) ? installApk(urls, sha256, size) : { ok: false }));
+
+  // تشغيل مع البرنامج + حارس كل دقيقة
+  setTimeout(() => { const c = readCfg(); if (c.autoStart !== false && c.licenseAccepted && fs.existsSync(emuExe())) start(false); }, 20000);
+  setInterval(async () => {
+    if (!wantRunning) return;
+    if (!proc) { start(false); return; }
+    if (Date.now() - lastBootOkAt < 60000) return;
+    if (await booted()) lastBootOkAt = Date.now();
+    else if (Date.now() - lastBootOkAt > 5 * 60000 && lastBootOkAt) { say('error', 'المحاكي ما بيرد من 5 دقائق — إعادة تشغيل'); await stop(); wantRunning = true; start(false); }
+  }, 60000);
+  app.on('before-quit', () => { wantRunning = false; if (proc) { try { execFile(adbExe(), ['-s', SERIAL, 'emu', 'kill'], { env: env() }); } catch (x) {} } });
+}
+
+/** For the main window's status bar. */
+async function brief() {
+  const installed = fs.existsSync(emuExe()) && fs.existsSync(path.join(imgDir(), 'system.img'));
+  return { installed, running: !!proc, booted: proc ? Date.now() - lastBootOkAt < 120000 : false, phase: state.phase, msg: state.msg };
+}
+
+module.exports = { setup, brief };

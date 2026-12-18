@@ -9,6 +9,26 @@ contextBridge.exposeInMainWorld('sahabPortal', {
   portalTabs: () => ipcRenderer.invoke('portal:tabs'),
   captureView: (w, q) => ipcRenderer.invoke('portal:capture', w, q),
 });
+// راوتر الرسائل (التيندا): نافذة مخفية خاصة فيه، عناوين الشبكة الداخلية بس.
+contextBridge.exposeInMainWorld('sahabRouter', {
+  load: (url, timeoutMs) => ipcRenderer.invoke('router:load', url, timeoutMs),
+  eval: (script, timeoutMs) => ipcRenderer.invoke('router:eval', script, timeoutMs),
+  show: (show) => ipcRenderer.invoke('router:show', !!show),
+  url: () => ipcRenderer.invoke('router:url'),
+});
+// محاكي سحاب (المحاكي الرسمي من جوجل، يديره البرنامج).
+contextBridge.exposeInMainWorld('sahabEmulator', {
+  status: () => ipcRenderer.invoke('emu:status'),
+  accept: () => ipcRenderer.invoke('emu:accept'),
+  install: () => ipcRenderer.invoke('emu:install'),
+  accel: () => ipcRenderer.invoke('emu:accel'),
+  start: (visible) => ipcRenderer.invoke('emu:start', !!visible),
+  stop: () => ipcRenderer.invoke('emu:stop'),
+  show: (visible) => ipcRenderer.invoke('emu:show', !!visible),
+  mode: (m) => ipcRenderer.invoke('emu:mode', m),
+  autostart: (on) => ipcRenderer.invoke('emu:autostart', !!on),
+  apk: (urls, sha256, size) => ipcRenderer.invoke('emu:apk', urls, sha256, size),
+});
 contextBridge.exposeInMainWorld('sahabVault', {
   vaultGet: (k) => ipcRenderer.invoke('vault:get', k),
   vaultSet: (k, v) => ipcRenderer.invoke('vault:set', k, v),

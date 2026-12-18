@@ -4,6 +4,8 @@ const { app, BrowserWindow, session, ipcMain, screen, shell, Menu } = require('e
 const net = require('net');
 const appbar = require('./appbar');
 const portal = require('./portal');
+const router = require('./router');
+const emulator = require('./emulator');
 const fs = require('fs');
 const path = require('path');
 let autoUpdater = null;
@@ -26,6 +28,7 @@ app.on('second-instance', () => {
 
 // ---- سحاب على الحاسوب (18/12): نافذة سحاب الكاملة، ومعها محرك مواقع الشركات (portal.js) ----
 const SAHAB_URL = 'https://sahabpos.net/';
+const MANUAL_URL = 'https://github.com/abdasd6900-cloud/jawali-screen/releases/latest/download/JawaliScreen-Setup.exe';
 let sahabWin = null;
 function logLine(place, msg) {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'sahab-pc.log'), `${new Date().toISOString()} [${place}] ${msg}\n`); } catch (e) {}
@@ -33,9 +36,10 @@ function logLine(place, msg) {
 function openSahab() {
   if (sahabWin && !sahabWin.isDestroyed()) { if (sahabWin.isMinimized()) sahabWin.restore(); sahabWin.show(); sahabWin.focus(); return; }
   sahabWin = new BrowserWindow({
-    width: 1280, height: 860, title: 'سحاب', icon: __dirname + '/build/icon.png', autoHideMenuBar: true,
+    width: 1280, height: 860, title: 'سحاب — v' + app.getVersion(), icon: __dirname + '/build/icon.png', autoHideMenuBar: true,
     webPreferences: { preload: __dirname + '/preload-sahab.js', contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
+  sahabWin.on('page-title-updated', (e) => e.preventDefault());
   sahabWin.loadURL(SAHAB_URL, { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' });
   sahabWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   sahabWin.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN)) { e.preventDefault(); shell.openExternal(url); } });
@@ -73,11 +77,12 @@ function createWindow() {
   win = new BrowserWindow({
     width: w, height: h, x: wa.x + wa.width - w - 8, y: wa.y,
     minWidth: 160, minHeight: 300,
-    title: 'شاشة جوالي', icon: __dirname + '/build/icon.png',
+    title: 'شاشة جوالي — v' + app.getVersion(), icon: __dirname + '/build/icon.png',
     backgroundColor: '#0f1115', autoHideMenuBar: true,
     webPreferences: { preload: __dirname + '/preload.js', contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   Menu.setApplicationMenu(null);
+  win.on('page-title-updated', (e) => e.preventDefault());
   win.loadURL(START_URL, { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' });
   // روابط خارج البرنامج (إعدادات ويندوز، GitHub...) تفتح في مكانها الطبيعي
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
@@ -154,6 +159,19 @@ ipcMain.handle('tcp:write', (e, id, bytes) => { const s = sockets.get(id); if (s
 ipcMain.handle('tcp:close', (e, id) => { const s = sockets.get(id); if (s) { try { s.destroy(); } catch (x) {} sockets.delete(id); } });
 
 ipcMain.handle('jd:version', () => app.getVersion());
+// شريط الحالة بالنافذة الرئيسية (18/12): سحاب، الراوتر، المحاكي — كل وحدة بكلمتين
+ipcMain.handle('jd:health', async () => {
+  const out = { version: app.getVersion(), sahab: { open: false, beatAge: null, router: null }, emu: await emulator.brief().catch(() => null) };
+  try {
+    if (sahabWin && !sahabWin.isDestroyed()) {
+      out.sahab.open = true;
+      const s = await sahabWin.webContents.executeJavaScript('({ok: window.__sahabPcBeatOk || 0, router: window.__routerState || null})', true);
+      out.sahab.beatAge = s && s.ok ? Math.round((Date.now() - s.ok) / 1000) : null;
+      out.sahab.router = s ? s.router : null;
+    }
+  } catch (e) {}
+  return out;
+});
 ipcMain.handle('jd:openSahab', () => { openSahab(); return true; });
 ipcMain.handle('jd:fit', (e, ar, headerH) => {
   const changed = Math.abs(ar - lastFit.ar) > 0.01;
@@ -172,6 +190,26 @@ ipcMain.handle('jd:state', () => ({ docked, onTop: win ? win.isAlwaysOnTop() : f
 app.whenReady().then(async () => {
   setupSession();
   portal.setup(logLine);
+  router.setup(logLine);
+  emulator.setup(logLine, (msg) => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{report('emulator', ${JSON.stringify(msg)})}catch(e){}`).catch(() => {}); });
+  // (18/12، 20:48–21:46: بعد ما رجع النت ضل المحرك واقف لحد ما انفتح البرنامج من جديد)
+  // كل دقيقة: إذا آخر «أنا شغّال» ناجح من صفحة سحاب أقدم من 4 دقائق، والنت موجود، وما في عملية على موقع شركة،
+  // بتنعمل إعادة تحميل للصفحة — وبتنكتب بالسجل (الملف + سجل شاشة جوالي).
+  let lastReloadAt = 0;
+  setInterval(async () => {
+    try {
+      if (!sahabWin || sahabWin.isDestroyed() || sahabWin.webContents.isLoading()) return;
+      const st = await sahabWin.webContents.executeJavaScript('({ok: window.__sahabPcBeatOk || 0, busy: !!window.__sahabPcBusy, online: navigator.onLine})', true);
+      if (!st || !st.ok) return; // الصفحة لسا ما سجّلت ولا مرة (تسجيل الدخول…): ما في شي نقارن فيه
+      const age = Date.now() - st.ok;
+      if (age < 4 * 60000 || !st.online || st.busy || Date.now() - lastReloadAt < 10 * 60000) return;
+      lastReloadAt = Date.now();
+      const msg = `نافذة سحاب ما سجّلت إنها شغّالة من ${Math.round(age / 60000)} د والنت موجود — إعادة تحميل`;
+      logLine('sahab', msg);
+      if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{report('sahab', ${JSON.stringify(msg)})}catch(e){}`).catch(() => {});
+      sahabWin.webContents.reloadIgnoringCache();
+    } catch (e) { /* الصفحة بتتحمّل */ }
+  }, 60000);
   // افتح النافذة فورًا (الصفحة تُحمَّل بترويسة no-cache فتصل أحدث نسخة بلا انتظار)،
   // ثم امسح ذاكرة الصفحة في الخلفية دون تأخير الفتح
   createWindow();
@@ -179,11 +217,53 @@ app.whenReady().then(async () => {
   session.defaultSession.clearCache().catch(() => {});
   screen.on('display-metrics-changed', () => { if (docked !== 'none') setTimeout(() => applyDock(docked), 300); });
   // تحديث البرنامج نفسه تلقائيًا: يُحمَّل بصمت ويُثبَّت عند الإغلاق التالي
+  // (18/12) كل خطوة بالتحديث تنكتب: على الشاشة + سجل شاشة جوالي (jawali_logs) + ملف sahab-pc.log
+  const upd = (msg, show) => {
+    logLine('update', msg);
+    const js = show ? `try{log(${JSON.stringify(msg)})}catch(e){}` : `try{report('update', ${JSON.stringify(msg)})}catch(e){}`;
+    // الصفحة لسا ما تحمّلت؟ نخزّن الرسالة ونبعتها أول ما تجهز (ما تضيع)
+    if (!win || win.isDestroyed()) return;
+    if (win.webContents.isLoading()) { updQ.push(js); return; }
+    win.webContents.executeJavaScript(js).catch(() => {});
+  };
+  const updQ = [];
+  if (win) win.webContents.on('did-finish-load', () => {
+    for (const js of updQ.splice(0)) win.webContents.executeJavaScript(js).catch(() => {});
+  });
+  upd('نسخة البرنامج v' + app.getVersion(), false);
+  if (!app.isPackaged) upd('البرنامج غير مثبّت (نسخة تطوير) — لا تحديث تلقائي', false);
+  else if (!autoUpdater) upd('⚠️ أداة التحديث غير موجودة بالبرنامج — نزّل النسخة الجديدة يدويًا: ' + MANUAL_URL, true);
   if (autoUpdater && app.isPackaged) {
     autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.on('update-downloaded', () => { if (win) win.webContents.executeJavaScript("try{log('⬇️ تحديث جديد لبرنامج ويندوز جاهز — يُثبَّت عند إغلاق البرنامج وفتحه')}catch(e){}").catch(() => {}); });
-    const check = () => autoUpdater.checkForUpdates().catch(() => {});
-    setTimeout(check, 15000); setInterval(check, 6 * 3600 * 1000);
+    let lastPct = -1, fails = 0, readyVersion = '';
+    autoUpdater.on('checking-for-update', () => upd('فحص تحديث البرنامج…', false));
+    autoUpdater.on('update-not-available', (i) => { fails = 0; upd('لا تحديث — البرنامج على آخر نسخة v' + app.getVersion() + (i && i.version ? ` (المنشورة v${i.version})` : ''), false); });
+    autoUpdater.on('update-available', (i) => upd(`⬇️ في نسخة جديدة v${i && i.version} — عم تتحمّل…`, true));
+    autoUpdater.on('download-progress', (p) => {
+      const pct = Math.floor((p && p.percent) || 0);
+      if (pct >= lastPct + 25 || pct === 100) { lastPct = pct; upd(`تحميل التحديث ${pct}%`, false); }
+    });
+    autoUpdater.on('update-downloaded', (i) => {
+      fails = 0; readyVersion = (i && i.version) || '?';
+      upd(`✅ التحديث v${readyVersion} جاهز — اضغط «أعد التشغيل للتحديث» فوق، أو بيتثبّت لما تسكّر البرنامج`, true);
+      // (18/12: 1.0.8 ما وصل ساعة كاملة) شريط بالنافذة بزر تحديث فوري بدل ما يستنى إغلاق البرنامج
+      if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{window.__exeUpdateReady&&window.__exeUpdateReady(${JSON.stringify(readyVersion)})}catch(e){}`).catch(() => {});
+    });
+    // زر «أعد التشغيل للتحديث» + «بحث عن تحديثات» من الصفحة
+    ipcMain.handle('jd:installUpdate', () => { upd('تثبيت التحديث الآن (إعادة تشغيل البرنامج)', false); app.isQuitting = true; setImmediate(() => autoUpdater.quitAndInstall(true, true)); return true; });
+    ipcMain.handle('jd:checkUpdate', async () => {
+      if (readyVersion) return { state: 'ready', version: readyVersion };
+      try { const r = await autoUpdater.checkForUpdates(); const v = r && r.updateInfo && r.updateInfo.version; return { state: v && v !== app.getVersion() ? 'downloading' : 'current', version: v || app.getVersion() }; }
+      catch (e) { upd('❌ البحث عن تحديث فشل: ' + String(e && e.message || e).slice(0, 200), true); return { state: 'error', error: String(e && e.message || e).slice(0, 200) }; }
+    });
+    autoUpdater.on('error', (e) => {
+      fails++;
+      upd(`❌ تحديث البرنامج فشل (${fails}): ${(e && e.message || String(e)).slice(0, 300)}`, fails >= 3);
+      if (fails === 3) upd('نزّل النسخة الجديدة يدويًا وثبّتها فوق القديمة: ' + MANUAL_URL, true);
+    });
+    const check = () => { lastPct = -1; autoUpdater.checkForUpdates().catch(() => {}); };
+    // كل ساعة (كان كل 6 ساعات)
+    setTimeout(check, 15000); setInterval(check, 3600 * 1000);
   }
 });
 app.on('before-quit', () => { app.isQuitting = true; try { if (win) appbar.undock(win); } catch (e) {} });
