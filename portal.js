@@ -1,7 +1,7 @@
 // محرك مواقع الشركات على الحاسوب (سكاي، ليان، ألوها، أرين): لكل شركة نافذة مخفية محفوظة الجلسة.
 // نفس الأوامر الخمسة اللي بالجوال (SkyRechargeModule): فتح صفحة، تنفيذ خطوة، عرض/إخفاء، تبديل الشركة، المفتوح.
 // «العقل» (شو يعبّي وشو يكبس) بسحاب نفسه — هون بس الإيدين.
-const { BrowserWindow, ipcMain, safeStorage, app, shell } = require('electron');
+const { BrowserWindow, WebContentsView, ipcMain, safeStorage, app, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -12,33 +12,101 @@ let activeKey = 'main';
 const waits = new Map();         // token → { resolve, timer }
 let pageWait = null;             // { resolve, timer, win }
 let log = () => {};
+// (19/12) الصفحة الحية جوّا شاشة جوالي: صفحة الشركة نفسها (مش صورة) بتنحط بنافذة شاشة جوالي فوق مكان الجوال.
+let getMain = () => null;        // نافذة شاشة جوالي
+let embedded = null;             // { key, rect }
+let glass = null;                // طبقة شفافة فوق الصفحة وقت عملية شغّالة: أول ضغطة بتسأل «أوقف العملية؟»
+let glassOn = false;
 
 function fromSahab(e) {
   try { return (e.senderFrame ? e.senderFrame.url : e.sender.getURL()).startsWith(ORIGIN); } catch (x) { return false; }
 }
 
 function makeWin(key) {
-  const w = new BrowserWindow({
+  // «الحاضن»: نافذة مخفية فيها صفحة الشركة (WebContentsView) — بتنشال منها لشاشة جوالي وبترجع إلها.
+  const holder = new BrowserWindow({
     show: false, width: 1280, height: 900, title: 'سحاب — ' + (LABELS[key] || key),
     autoHideMenuBar: true, icon: path.join(__dirname, 'build/icon.png'),
+    webPreferences: { backgroundThrottling: false },
+  });
+  const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload-portal.js'), contextIsolation: true, nodeIntegration: false,
       partition: 'persist:portals', backgroundThrottling: false,
     },
   });
+  holder.contentView.addChildView(view);
+  const fit = () => { if (embedded && embedded.key === key) return; const [w, h] = holder.getContentSize(); view.setBounds({ x: 0, y: 0, width: w, height: h }); };
+  fit(); holder.on('resize', fit);
   // إغلاق النافذة = إخفاؤها (الجلسة تبقى)
-  w.on('close', (e) => { if (!app.isQuitting) { e.preventDefault(); w.hide(); } });
-  w.webContents.setWindowOpenHandler(({ url }) => { w.loadURL(url); return { action: 'deny' }; });
-  w.webContents.on('did-finish-load', () => {
-    if (pageWait && pageWait.win === w) { const p = pageWait; pageWait = null; clearTimeout(p.timer); p.resolve({ ok: true, url: w.webContents.getURL() }); }
+  holder.on('close', (e) => { if (!app.isQuitting) { e.preventDefault(); holder.hide(); } });
+  const wc = view.webContents;
+  wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; });
+  const t = {
+    key, holder, view, webContents: wc, fit,
+    show() { unembed('نافذة كبيرة'); holder.show(); holder.focus(); },
+    hide() { holder.hide(); },
+    focus() { holder.focus(); },
+    isDestroyed() { return holder.isDestroyed() || wc.isDestroyed(); },
+  };
+  wc.on('did-finish-load', () => {
+    if (pageWait && pageWait.win === t) { const p = pageWait; pageWait = null; clearTimeout(p.timer); p.resolve({ ok: true, url: wc.getURL() }); }
   });
-  w.webContents.on('did-fail-load', (e, code, desc, url, isMain) => {
+  wc.on('did-fail-load', (e, code, desc, url, isMain) => {
     if (!isMain || code === -3) return; // -3 = أُلغي بتحويل لصفحة أخرى
     log('portal', `لم تفتح الصفحة: ${desc} (${code}) ${url}`);
-    if (pageWait && pageWait.win === w) { const p = pageWait; pageWait = null; clearTimeout(p.timer); p.resolve({ ok: false, error: desc || ('خطأ ' + code), url }); }
+    if (pageWait && pageWait.win === t) { const p = pageWait; pageWait = null; clearTimeout(p.timer); p.resolve({ ok: false, error: desc || ('خطأ ' + code), url }); }
   });
-  w.webContents.on('render-process-gone', (e, d) => log('portal', `صفحة ${LABELS[key] || key} توقفت: ${d.reason}`));
-  return w;
+  wc.on('render-process-gone', (e, d) => log('portal', `صفحة ${LABELS[key] || key} توقفت: ${d.reason}`));
+  return t;
+}
+
+/** The company's live page into the Jawali window at rect (CSS px of that page), or back to its hidden holder. */
+function embed(key, rect) {
+  const main = getMain();
+  const t = key ? tabs.get(String(key)) : null;
+  if (!main || main.isDestroyed() || !t || t.isDestroyed() || !rect || rect.width < 40 || rect.height < 40) { unembed(); return false; }
+  const r = { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
+  if (embedded && embedded.key !== t.key) unembed();
+  if (!embedded) {
+    try { t.holder.contentView.removeChildView(t.view); } catch (x) {}
+    main.contentView.addChildView(t.view);
+    embedded = { key: t.key, rect: r };
+    log('portal', `صفحة ${LABELS[t.key] || t.key} الحية انعرضت بشاشة جوالي`);
+  }
+  embedded.rect = r;
+  t.view.setBounds(r);
+  placeGlass();
+  return true;
+}
+function unembed(why) {
+  if (!embedded) return;
+  const t = tabs.get(embedded.key);
+  const main = getMain();
+  try { if (main && !main.isDestroyed() && t) main.contentView.removeChildView(t.view); } catch (x) {}
+  try { if (glass && main && !main.isDestroyed()) main.contentView.removeChildView(glass); } catch (x) {}
+  if (t && !t.isDestroyed()) { t.holder.contentView.addChildView(t.view); embedded = null; t.fit(); }
+  embedded = null;
+  if (why) log('portal', `الصفحة الحية رجعت مخفية (${why})`);
+}
+// وقت عملية شغّالة: طبقة شفافة فوق الصفحة — الضغطة ما بتوصل للصفحة، بتسأل بشاشة جوالي «أوقف العملية وكمّل بإيدك؟»
+function placeGlass() {
+  const main = getMain();
+  if (!main || main.isDestroyed()) return;
+  if (!glassOn || !embedded) { if (glass) { try { main.contentView.removeChildView(glass); } catch (x) {} } return; }
+  if (!glass) {
+    glass = new WebContentsView({ webPreferences: { contextIsolation: true, nodeIntegration: false } });
+    glass.setBackgroundColor('#00000000');
+    glass.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<html><body style="margin:0;background:transparent;cursor:not-allowed"></body></html>'));
+    glass.webContents.on('input-event', (e, ev) => {
+      if (ev.type !== 'mouseDown' && ev.type !== 'keyDown') return;
+      const m = getMain();
+      if (m && !m.isDestroyed()) m.webContents.executeJavaScript('window.__portalGlassTap && window.__portalGlassTap()').catch(() => {});
+    });
+  }
+  try { main.contentView.removeChildView(glass); } catch (x) {}
+  main.contentView.addChildView(glass);           // فوق الصفحة
+  glass.setBounds(embedded.rect);
 }
 
 function active() {
@@ -50,8 +118,9 @@ function active() {
 function vaultFile() { return path.join(app.getPath('userData'), 'vault.json'); }
 function vaultRead() { try { return JSON.parse(fs.readFileSync(vaultFile(), 'utf8')); } catch (e) { return {}; } }
 
-function setup(logFn) {
+function setup(logFn, mainFn) {
   log = logFn || log;
+  if (mainFn) getMain = mainFn;
   ipcMain.on('portal:step', (e, token, json) => {
     const w = waits.get(token);
     if (!w) return;
@@ -64,7 +133,7 @@ function setup(logFn) {
     return new Promise((resolve) => {
       const timer = setTimeout(() => { if (pageWait && pageWait.resolve === resolve) pageWait = null; resolve({ ok: false, error: 'timeout', url: w.webContents.getURL() }); }, timeoutMs > 0 ? timeoutMs : 30000);
       pageWait = { resolve, timer, win: w };
-      w.loadURL(String(url)).catch(() => {}); // النتيجة من did-finish-load / did-fail-load
+      w.webContents.loadURL(String(url)).catch(() => {}); // النتيجة من did-finish-load / did-fail-load
     });
   });
   ipcMain.handle('portal:run', (e, token, script, timeoutMs) => {
@@ -81,7 +150,16 @@ function setup(logFn) {
   ipcMain.handle('portal:show', (e, show) => {
     if (!fromSahab(e)) return false;
     const w = active();
-    if (show) { w.show(); w.focus(); } else w.hide();
+    // (19/12) التعليم وأي عرض من سحاب: الصفحة الحية بشاشة جوالي (لو مفتوحة)، وإلا النافذة الكبيرة متل قبل.
+    const main = getMain();
+    if (show && main && !main.isDestroyed() && main.isVisible() && !main.isMinimized()) {
+      main.webContents.executeJavaScript(`window.__portalShowLive && window.__portalShowLive(${JSON.stringify(activeKey)})`).then((ok) => {
+        if (!ok) { w.show(); w.focus(); }
+      }).catch(() => { w.show(); w.focus(); });
+      log('portal', `عرض ${LABELS[activeKey] || activeKey} بشاشة جوالي`);
+      return true;
+    }
+    if (show) w.show(); else w.hide();
     return true;
   });
   ipcMain.handle('portal:tab', (e, key) => {
@@ -125,9 +203,11 @@ function setup(logFn) {
     if (!fromSahab(e)) return false;
     const w = tabs.get(String(key));
     if (!w || w.isDestroyed()) return false;
-    w.show(); w.focus(); log('portal', `فتح نافذة ${LABELS[key] || key} للدخول من شاشة جوالي`);
+    w.show(); log('portal', `فتح نافذة ${LABELS[key] || key} الكبيرة من شاشة جوالي`);
     return true;
   });
+  ipcMain.handle('portal:embed', (e, key, rect) => (fromSahab(e) ? embed(key, rect) : false));
+  ipcMain.handle('portal:glass', (e, on) => { if (!fromSahab(e)) return false; glassOn = !!on; placeGlass(); return true; });
   // كلمات سر مواقع الشركات: مشفّرة بويندوز (DPAPI) على هذا الحاسوب فقط، لا تُرسل لأي مكان
   ipcMain.handle('vault:get', (e, k) => {
     if (!fromSahab(e) || !safeStorage.isEncryptionAvailable()) return null;
@@ -144,4 +224,4 @@ function setup(logFn) {
   });
 }
 
-module.exports = { setup, ORIGIN };
+module.exports = { setup, ORIGIN, unembed };
