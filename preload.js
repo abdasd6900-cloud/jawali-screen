@@ -38,4 +38,7 @@ contextBridge.exposeInMainWorld('jawaliPortals', {
   peek: (key, width, quality) => ipcRenderer.invoke('portal:peek', key, width, quality),
   open: (key) => ipcRenderer.invoke('portal:open', key),
   live: () => ipcRenderer.invoke('jd:portalLive'),
+  embed: (key, rect) => ipcRenderer.invoke('portal:embed', key, rect),     // الصفحة الحية بمكان rect (أو null = رجّعها)
+  glass: (on) => ipcRenderer.invoke('portal:glass', !!on),               // طبقة «أوقف العملية؟» وقت عملية شغّالة
+  learn: (cmd, arg) => ipcRenderer.invoke('jd:portalLearn', cmd, arg),    // التعليم: state / takeOver / finish
 });

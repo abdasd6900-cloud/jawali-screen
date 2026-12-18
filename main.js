@@ -98,6 +98,8 @@ function createWindow() {
     userWidth = win.getBounds().width; applyDock(docked);
   });
   win.on('close', () => { try { appbar.undock(win); } catch (e) {} });
+  // (19/12) الصفحة الحية: النافذة صغرت أو اختفت → صفحة الشركة بترجع لنافذتها المخفية (الشغل ما بيوقف).
+  for (const ev of ['minimize', 'hide']) win.on(ev, () => { try { portal.unembed('النافذة ' + (ev === 'minimize' ? 'تصغّرت' : 'اختفت')); } catch (e) {} });
 }
 
 /** المقاس المناسب لشاشة الجوال داخل منطقة العمل. */
@@ -193,6 +195,16 @@ ipcMain.handle('jd:portalLive', async () => {
     return r ? { ok: true, ...r } : { ok: false, msg: 'سحاب لسا ما حمّل' };
   } catch (x) { return { ok: false, msg: String(x && x.message || x).slice(0, 150) }; }
 });
+// (19/12) التعليم من شاشة جوالي: الأوامر بتتنفّذ بنافذة سحاب (هي اللي بتسجّل الخطوات وبتحفظها).
+ipcMain.handle('jd:portalLearn', async (e, cmd, arg) => {
+  if (!sahabWin || sahabWin.isDestroyed()) return { ok: false, msg: 'نافذة سحاب مسكّرة' };
+  if (!['state', 'takeOver', 'finish', 'start'].includes(String(cmd))) return { ok: false, msg: 'أمر غلط' };
+  try {
+    const r = await sahabWin.webContents.executeJavaScript(`(window.__portalLearn ? window.__portalLearn[${JSON.stringify(String(cmd))}](${JSON.stringify(arg ?? null)}) : null)`, true);
+    if (cmd !== 'state') logLine('portal', 'التعليم من شاشة جوالي: ' + cmd + ' ← ' + JSON.stringify(r && (r.msg || r.ok)).slice(0, 200));
+    return r || { ok: false, msg: 'سحاب لسا ما حمّل' };
+  } catch (x) { logLine('portal', 'التعليم من شاشة جوالي فشل: ' + String(x && x.message || x)); return { ok: false, msg: String(x && x.message || x).slice(0, 150) }; }
+});
 ipcMain.handle('jd:emuInstallSahab', async () => {
   if (!sahabWin || sahabWin.isDestroyed()) { logLine('emulator', 'تثبيت سحاب على المحاكي: نافذة سحاب مسكّرة'); return 'افتح سحاب أول (زر «سحاب» فوق) وجرّب كمان مرة'; }
   try {
@@ -217,7 +229,7 @@ ipcMain.handle('jd:state', () => ({ docked, onTop: win ? win.isAlwaysOnTop() : f
 
 app.whenReady().then(async () => {
   setupSession();
-  portal.setup(logLine);
+  portal.setup(logLine, () => win);
   router.setup(logLine);
   emulator.setup(logLine, (msg) => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{report('emulator', ${JSON.stringify(msg)})}catch(e){}`).catch(() => {}); });
   // (18/12، 20:48–21:46: بعد ما رجع النت ضل المحرك واقف لحد ما انفتح البرنامج من جديد)
