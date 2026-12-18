@@ -30,4 +30,5 @@ contextBridge.exposeInMainWorld('jawaliEmulator', {
   mode: (m) => ipcRenderer.invoke('emu:mode', m),
   autostart: (on) => ipcRenderer.invoke('emu:autostart', !!on),
   installSahab: () => ipcRenderer.invoke('jd:emuInstallSahab'),
+  primary: (want) => ipcRenderer.invoke('jd:primaryDevice', want),   // بدون قيمة = اقرأ بس
 });

@@ -1,5 +1,5 @@
 // «محاكي سحاب»: محاكي أندرويد الرسمي من جوجل، بلا إعلانات، يديره البرنامج نفسه (owner 18/12).
-//  · التنزيل أول مرة: المحاكي + أدوات adb + نظام أندرويد 14 «Google APIs» (x86_64) من خوادم جوجل، مع التحقق من
+//  · التنزيل أول مرة: المحاكي + أدوات adb + نظام أندرويد 14 «Google Play» (x86_64، فيه متجر Play — owner 19/12) من خوادم جوجل، مع التحقق من
 //    بصمة كل ملف (sha1) ويكمّل من مكانه إذا انقطع النت. التنزيل ما ببلش إلا بعد موافقة صاحب المحل على رخصة جوجل.
 //  · وضعين: «جوال» (720×1280 طولي) و«آيباد» (1280×800 عرضي) — تبديل الوضع = إعادة تشغيل بالحجم الجديد.
 //  · مخفي افتراضياً؛ «إظهار» بيعيد تشغيله ظاهر (بيفتح من اللقطة المحفوظة بثواني).
@@ -14,9 +14,12 @@ const crypto = require('crypto');
 
 const ORIGIN = 'https://sahabpos.net';
 const REPO = 'https://dl.google.com/android/repository/';
-const IMG_REPO = REPO + 'sys-img/google_apis/';
+const TAG = 'google_apis_playstore';             // (19/12) نسخة فيها متجر Play
+const OLD_TAG = 'google_apis';                   // النسخة الأولى (بلا Play) — بتنحذف بعد ما تجهز الجديدة
+const IMG_REPO = REPO + 'sys-img/' + TAG + '/';
 const API = 34;
-const AVD = 'sahab';
+const AVD = 'sahab_play';
+const OLD_AVD = 'sahab';
 const SERIAL = 'emulator-5554';
 // (19/12 «أخف على البطارية»): شاشة أصغر = رسم أقل. بيكفي للواتساب وسحاب.
 const MODES = { phone: { w: 540, h: 960, dpi: 240 }, tablet: { w: 1024, h: 640, dpi: 160 } };
@@ -34,7 +37,8 @@ const avdHome = () => path.join(root(), 'avd');
 const cfgFile = () => path.join(root(), 'sahab-emulator.json');
 const emuExe = () => path.join(sdk(), 'emulator', 'emulator.exe');
 const adbExe = () => path.join(sdk(), 'platform-tools', 'adb.exe');
-const imgDir = () => path.join(sdk(), 'system-images', 'android-' + API, 'google_apis', 'x86_64');
+const imgDir = () => path.join(sdk(), 'system-images', 'android-' + API, TAG, 'x86_64');
+const oldImgDir = () => path.join(sdk(), 'system-images', 'android-' + API, OLD_TAG);
 
 function readCfg() { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf8')); } catch (e) { return {}; } }
 function writeCfg(c) { fs.mkdirSync(root(), { recursive: true }); fs.writeFileSync(cfgFile(), JSON.stringify(c, null, 1)); }
@@ -141,7 +145,7 @@ async function install() {
   const imgXml = await get(IMG_REPO + 'sys-img2-3.xml');
   const emu = pick(xml, 'emulator', REPO);
   const pt = pick(xml, 'platform-tools', REPO);
-  const img = pick(imgXml, `system-images;android-${API};google_apis;x86_64`, IMG_REPO);
+  const img = pick(imgXml, `system-images;android-${API};${TAG};x86_64`, IMG_REPO);
   if (!emu || !pt || !img) throw new Error('ما لقيت الملفات بقائمة جوجل (' + [!emu && 'المحاكي', !pt && 'adb', !img && 'النظام'].filter(Boolean).join('، ') + ')');
   log('emulator', `الملفات: ${emu.url} · ${pt.url} · ${img.url}`);
   const steps = [
@@ -159,7 +163,18 @@ async function install() {
     try { fs.unlinkSync(zip); } catch (e) {}
   }
   makeAvd(c.mode || 'phone');
-  say('ready', 'المحاكي جاهز', 100);
+  removeOld();
+  say('ready', 'المحاكي جاهز (فيه متجر Play)', 100);
+}
+
+/** (19/12) النسخة الأولى بلا Play: نظامها وجهازها بينحذفوا (مساحة)، وبالسجل شو انحذف. */
+function removeOld() {
+  const gone = [];
+  for (const p of [oldImgDir(), path.join(avdHome(), OLD_AVD + '.avd'), path.join(avdHome(), OLD_AVD + '.ini')]) {
+    try { if (fs.existsSync(p)) { fs.rmSync(p, { recursive: true, force: true }); gone.push(path.basename(p)); } }
+    catch (e) { log('emulator', `ما قدرت أحذف ${p}: ${e.message}`); }
+  }
+  if (gone.length) log('emulator', 'انحذفت النسخة القديمة بلا Play: ' + gone.join('، '));
 }
 
 function makeAvd(mode) {
@@ -170,11 +185,11 @@ function makeAvd(mode) {
   const cfg = {
     'AvdId': AVD, 'avd.ini.displayname': 'Sahab', 'abi.type': 'x86_64', 'hw.cpu.arch': 'x86_64', 'hw.cpu.ncore': '2',
     'hw.ramSize': '2048', 'vm.heapSize': '256', 'hw.lcd.width': String(m.w), 'hw.lcd.height': String(m.h), 'hw.lcd.density': String(m.dpi),
-    'image.sysdir.1': `system-images\\android-${API}\\google_apis\\x86_64\\`, 'tag.id': 'google_apis', 'tag.display': 'Google APIs',
+    'image.sysdir.1': `system-images\\android-${API}\\${TAG}\\x86_64\\`, 'tag.id': TAG, 'tag.display': 'Google Play',
     'disk.dataPartition.size': '6G', 'hw.keyboard': 'yes', 'hw.gpu.enabled': 'yes', 'hw.gpu.mode': 'auto', 'hw.audioInput': 'no', 'hw.audioOutput': 'no',
     'hw.camera.back': 'none', 'hw.camera.front': 'none', 'hw.sensors.orientation': 'no', 'hw.accelerometer': 'no', 'hw.gyroscope': 'no',
     'hw.gps': 'no', 'hw.sensors.proximity': 'no', 'hw.sensors.light': 'no', 'hw.sensors.pressure': 'no', 'hw.sensors.humidity': 'no',
-    'hw.sensors.magnetic_field': 'no', 'hw.sensors.temperature': 'no', 'hw.battery': 'yes', 'showDeviceFrame': 'no', 'PlayStore.enabled': 'false',
+    'hw.sensors.magnetic_field': 'no', 'hw.sensors.temperature': 'no', 'hw.battery': 'yes', 'showDeviceFrame': 'no', 'PlayStore.enabled': 'true',
     'fastboot.forceColdBoot': 'no', 'fastboot.forceFastBoot': 'yes',
   };
   fs.writeFileSync(path.join(dir, 'config.ini'), Object.entries(cfg).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
