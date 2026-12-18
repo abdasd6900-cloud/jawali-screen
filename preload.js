@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('jawaliDesktop', {
   version: () => ipcRenderer.invoke('jd:version'),
+  health: () => ipcRenderer.invoke('jd:health'),            // سحاب + الراوتر + المحاكي (شريط الحالة)
   fit: (ar, headerH) => ipcRenderer.invoke('jd:fit', ar, headerH),
   dock: side => ipcRenderer.invoke('jd:dock', side),           // 'right' | 'left' | 'none'
   onTop: on => ipcRenderer.invoke('jd:onTop', on),

@@ -159,6 +159,19 @@ ipcMain.handle('tcp:write', (e, id, bytes) => { const s = sockets.get(id); if (s
 ipcMain.handle('tcp:close', (e, id) => { const s = sockets.get(id); if (s) { try { s.destroy(); } catch (x) {} sockets.delete(id); } });
 
 ipcMain.handle('jd:version', () => app.getVersion());
+// شريط الحالة بالنافذة الرئيسية (18/12): سحاب، الراوتر، المحاكي — كل وحدة بكلمتين
+ipcMain.handle('jd:health', async () => {
+  const out = { version: app.getVersion(), sahab: { open: false, beatAge: null, router: null }, emu: await emulator.brief().catch(() => null) };
+  try {
+    if (sahabWin && !sahabWin.isDestroyed()) {
+      out.sahab.open = true;
+      const s = await sahabWin.webContents.executeJavaScript('({ok: window.__sahabPcBeatOk || 0, router: window.__routerState || null})', true);
+      out.sahab.beatAge = s && s.ok ? Math.round((Date.now() - s.ok) / 1000) : null;
+      out.sahab.router = s ? s.router : null;
+    }
+  } catch (e) {}
+  return out;
+});
 ipcMain.handle('jd:openSahab', () => { openSahab(); return true; });
 ipcMain.handle('jd:fit', (e, ar, headerH) => {
   const changed = Math.abs(ar - lastFit.ar) > 0.01;

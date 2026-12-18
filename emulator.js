@@ -300,4 +300,10 @@ function setup(logFn, noteFn) {
   app.on('before-quit', () => { wantRunning = false; if (proc) { try { execFile(adbExe(), ['-s', SERIAL, 'emu', 'kill'], { env: env() }); } catch (x) {} } });
 }
 
-module.exports = { setup };
+/** For the main window's status bar. */
+async function brief() {
+  const installed = fs.existsSync(emuExe()) && fs.existsSync(path.join(imgDir(), 'system.img'));
+  return { installed, running: !!proc, booted: proc ? Date.now() - lastBootOkAt < 120000 : false, phase: state.phase, msg: state.msg };
+}
+
+module.exports = { setup, brief };
