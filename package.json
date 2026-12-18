@@ -19,6 +19,7 @@
       "preload-sahab.js",
       "preload-portal.js",
       "portal.js",
+      "router.js",
       "appbar.js",
       "package.json",
       "build/icon.png",

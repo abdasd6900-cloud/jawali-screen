@@ -9,6 +9,13 @@ contextBridge.exposeInMainWorld('sahabPortal', {
   portalTabs: () => ipcRenderer.invoke('portal:tabs'),
   captureView: (w, q) => ipcRenderer.invoke('portal:capture', w, q),
 });
+// راوتر الرسائل (التيندا): نافذة مخفية خاصة فيه، عناوين الشبكة الداخلية بس.
+contextBridge.exposeInMainWorld('sahabRouter', {
+  load: (url, timeoutMs) => ipcRenderer.invoke('router:load', url, timeoutMs),
+  eval: (script, timeoutMs) => ipcRenderer.invoke('router:eval', script, timeoutMs),
+  show: (show) => ipcRenderer.invoke('router:show', !!show),
+  url: () => ipcRenderer.invoke('router:url'),
+});
 contextBridge.exposeInMainWorld('sahabVault', {
   vaultGet: (k) => ipcRenderer.invoke('vault:get', k),
   vaultSet: (k, v) => ipcRenderer.invoke('vault:set', k, v),

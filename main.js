@@ -4,6 +4,7 @@ const { app, BrowserWindow, session, ipcMain, screen, shell, Menu } = require('e
 const net = require('net');
 const appbar = require('./appbar');
 const portal = require('./portal');
+const router = require('./router');
 const fs = require('fs');
 const path = require('path');
 let autoUpdater = null;
@@ -175,6 +176,25 @@ ipcMain.handle('jd:state', () => ({ docked, onTop: win ? win.isAlwaysOnTop() : f
 app.whenReady().then(async () => {
   setupSession();
   portal.setup(logLine);
+  router.setup(logLine);
+  // (18/12، 20:48–21:46: بعد ما رجع النت ضل المحرك واقف لحد ما انفتح البرنامج من جديد)
+  // كل دقيقة: إذا آخر «أنا شغّال» ناجح من صفحة سحاب أقدم من 4 دقائق، والنت موجود، وما في عملية على موقع شركة،
+  // بتنعمل إعادة تحميل للصفحة — وبتنكتب بالسجل (الملف + سجل شاشة جوالي).
+  let lastReloadAt = 0;
+  setInterval(async () => {
+    try {
+      if (!sahabWin || sahabWin.isDestroyed() || sahabWin.webContents.isLoading()) return;
+      const st = await sahabWin.webContents.executeJavaScript('({ok: window.__sahabPcBeatOk || 0, busy: !!window.__sahabPcBusy, online: navigator.onLine})', true);
+      if (!st || !st.ok) return; // الصفحة لسا ما سجّلت ولا مرة (تسجيل الدخول…): ما في شي نقارن فيه
+      const age = Date.now() - st.ok;
+      if (age < 4 * 60000 || !st.online || st.busy || Date.now() - lastReloadAt < 10 * 60000) return;
+      lastReloadAt = Date.now();
+      const msg = `نافذة سحاب ما سجّلت إنها شغّالة من ${Math.round(age / 60000)} د والنت موجود — إعادة تحميل`;
+      logLine('sahab', msg);
+      if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{report('sahab', ${JSON.stringify(msg)})}catch(e){}`).catch(() => {});
+      sahabWin.webContents.reloadIgnoringCache();
+    } catch (e) { /* الصفحة بتتحمّل */ }
+  }, 60000);
   // افتح النافذة فورًا (الصفحة تُحمَّل بترويسة no-cache فتصل أحدث نسخة بلا انتظار)،
   // ثم امسح ذاكرة الصفحة في الخلفية دون تأخير الفتح
   createWindow();
