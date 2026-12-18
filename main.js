@@ -235,7 +235,7 @@ app.whenReady().then(async () => {
   else if (!autoUpdater) upd('⚠️ أداة التحديث غير موجودة بالبرنامج — نزّل النسخة الجديدة يدويًا: ' + MANUAL_URL, true);
   if (autoUpdater && app.isPackaged) {
     autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true;
-    let lastPct = -1, fails = 0;
+    let lastPct = -1, fails = 0, readyVersion = '';
     autoUpdater.on('checking-for-update', () => upd('فحص تحديث البرنامج…', false));
     autoUpdater.on('update-not-available', (i) => { fails = 0; upd('لا تحديث — البرنامج على آخر نسخة v' + app.getVersion() + (i && i.version ? ` (المنشورة v${i.version})` : ''), false); });
     autoUpdater.on('update-available', (i) => upd(`⬇️ في نسخة جديدة v${i && i.version} — عم تتحمّل…`, true));
@@ -243,16 +243,27 @@ app.whenReady().then(async () => {
       const pct = Math.floor((p && p.percent) || 0);
       if (pct >= lastPct + 25 || pct === 100) { lastPct = pct; upd(`تحميل التحديث ${pct}%`, false); }
     });
-    autoUpdater.on('update-downloaded', (i) => { fails = 0; upd(`✅ التحديث v${i && i.version} جاهز — يُثبَّت عند إغلاق البرنامج وفتحه`, true); });
+    autoUpdater.on('update-downloaded', (i) => {
+      fails = 0; readyVersion = (i && i.version) || '?';
+      upd(`✅ التحديث v${readyVersion} جاهز — اضغط «أعد التشغيل للتحديث» فوق، أو بيتثبّت لما تسكّر البرنامج`, true);
+      // (18/12: 1.0.8 ما وصل ساعة كاملة) شريط بالنافذة بزر تحديث فوري بدل ما يستنى إغلاق البرنامج
+      if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{window.__exeUpdateReady&&window.__exeUpdateReady(${JSON.stringify(readyVersion)})}catch(e){}`).catch(() => {});
+    });
+    // زر «أعد التشغيل للتحديث» + «بحث عن تحديثات» من الصفحة
+    ipcMain.handle('jd:installUpdate', () => { upd('تثبيت التحديث الآن (إعادة تشغيل البرنامج)', false); app.isQuitting = true; setImmediate(() => autoUpdater.quitAndInstall(true, true)); return true; });
+    ipcMain.handle('jd:checkUpdate', async () => {
+      if (readyVersion) return { state: 'ready', version: readyVersion };
+      try { const r = await autoUpdater.checkForUpdates(); const v = r && r.updateInfo && r.updateInfo.version; return { state: v && v !== app.getVersion() ? 'downloading' : 'current', version: v || app.getVersion() }; }
+      catch (e) { upd('❌ البحث عن تحديث فشل: ' + String(e && e.message || e).slice(0, 200), true); return { state: 'error', error: String(e && e.message || e).slice(0, 200) }; }
+    });
     autoUpdater.on('error', (e) => {
       fails++;
       upd(`❌ تحديث البرنامج فشل (${fails}): ${(e && e.message || String(e)).slice(0, 300)}`, fails >= 3);
       if (fails === 3) upd('نزّل النسخة الجديدة يدويًا وثبّتها فوق القديمة: ' + MANUAL_URL, true);
     });
     const check = () => { lastPct = -1; autoUpdater.checkForUpdates().catch(() => {}); };
-    setTimeout(check, 15000); setInterval(check, 6 * 3600 * 1000);
-    // بعد فشل: محاولة كل ساعة بدل 6 ساعات
-    setInterval(() => { if (fails > 0) check(); }, 3600 * 1000);
+    // كل ساعة (كان كل 6 ساعات)
+    setTimeout(check, 15000); setInterval(check, 3600 * 1000);
   }
 });
 app.on('before-quit', () => { app.isQuitting = true; try { if (win) appbar.undock(win); } catch (e) {} });
