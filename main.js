@@ -5,6 +5,7 @@ const net = require('net');
 const appbar = require('./appbar');
 const portal = require('./portal');
 const router = require('./router');
+const emulator = require('./emulator');
 const fs = require('fs');
 const path = require('path');
 let autoUpdater = null;
@@ -177,6 +178,7 @@ app.whenReady().then(async () => {
   setupSession();
   portal.setup(logLine);
   router.setup(logLine);
+  emulator.setup(logLine, (msg) => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{report('emulator', ${JSON.stringify(msg)})}catch(e){}`).catch(() => {}); });
   // (18/12، 20:48–21:46: بعد ما رجع النت ضل المحرك واقف لحد ما انفتح البرنامج من جديد)
   // كل دقيقة: إذا آخر «أنا شغّال» ناجح من صفحة سحاب أقدم من 4 دقائق، والنت موجود، وما في عملية على موقع شركة،
   // بتنعمل إعادة تحميل للصفحة — وبتنكتب بالسجل (الملف + سجل شاشة جوالي).

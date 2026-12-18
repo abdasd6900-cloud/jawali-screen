@@ -20,6 +20,7 @@
       "preload-portal.js",
       "portal.js",
       "router.js",
+      "emulator.js",
       "appbar.js",
       "package.json",
       "build/icon.png",
