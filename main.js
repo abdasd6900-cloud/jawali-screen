@@ -3,6 +3,9 @@
 const { app, BrowserWindow, session, ipcMain, screen, shell, Menu } = require('electron');
 const net = require('net');
 const appbar = require('./appbar');
+const portal = require('./portal');
+const fs = require('fs');
+const path = require('path');
 let autoUpdater = null;
 try { autoUpdater = require('electron-updater').autoUpdater; } catch (e) {}
 
@@ -16,7 +19,33 @@ let applying = false;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (!app.requestSingleInstanceLock()) { app.quit(); }
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', () => {
+  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+  openSahab(); // فتح البرنامج مرة ثانية يُظهر نافذة سحاب أيضًا
+});
+
+// ---- سحاب على الحاسوب (18/12): نافذة سحاب الكاملة، ومعها محرك مواقع الشركات (portal.js) ----
+const SAHAB_URL = 'https://sahabpos.net/';
+let sahabWin = null;
+function logLine(place, msg) {
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'sahab-pc.log'), `${new Date().toISOString()} [${place}] ${msg}\n`); } catch (e) {}
+}
+function openSahab() {
+  if (sahabWin && !sahabWin.isDestroyed()) { if (sahabWin.isMinimized()) sahabWin.restore(); sahabWin.show(); sahabWin.focus(); return; }
+  sahabWin = new BrowserWindow({
+    width: 1280, height: 860, title: 'سحاب', icon: __dirname + '/build/icon.png', autoHideMenuBar: true,
+    webPreferences: { preload: __dirname + '/preload-sahab.js', contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  sahabWin.loadURL(SAHAB_URL, { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' });
+  sahabWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  sahabWin.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN)) { e.preventDefault(); shell.openExternal(url); } });
+  sahabWin.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F12' && input.control) sahabWin.webContents.openDevTools({ mode: 'detach' });
+  });
+  // إغلاق نافذة سحاب يخفيها فقط: المحرك يضل يستلم طلبات الشحن من الحاسوب والمتجر
+  sahabWin.on('close', (e) => { if (!app.isQuitting) { e.preventDefault(); sahabWin.hide(); } });
+  sahabWin.webContents.on('render-process-gone', (e, d) => { logLine('sahab', 'صفحة سحاب توقفت: ' + d.reason); setTimeout(() => { try { sahabWin.reload(); } catch (x) {} }, 3000); });
+}
 
 function isAdb(d) {
   // الجوال الذي فيه "تصحيح USB" — الصفحة تطلبه بنفس الفلتر، فأول جهاز هو المطلوب
@@ -31,7 +60,7 @@ function setupSession() {
     const d = (details.deviceList || []).find(isAdb);
     callback(d ? d.deviceId : undefined);
   });
-  const ALLOWED = new Set(['usb', 'hid', 'serial', 'clipboard-read', 'clipboard-sanitized-write']);
+  const ALLOWED = new Set(['usb', 'hid', 'serial', 'clipboard-read', 'clipboard-sanitized-write', 'notifications']);
   const fromSite = u => (u || '').startsWith(ORIGIN);
   ses.setDevicePermissionHandler(details => fromSite(details.origin));
   ses.setPermissionCheckHandler((wc, permission, origin) => fromSite(origin) && ALLOWED.has(permission));
@@ -56,7 +85,8 @@ function createWindow() {
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && input.key === 'F12' && input.control) win.webContents.openDevTools({ mode: 'detach' });
   });
-  win.on('closed', () => { win = null; });
+  // نافذة شاشة الجوال مسكّرة: البرنامج كله يطلع (سحاب ونوافذ الشركات مخفية، فلا يضل شغّال بالخفاء)
+  win.on('closed', () => { win = null; app.isQuitting = true; app.quit(); });
   // سحب حافة النافذة وهي مثبتة: نحجز العرض الجديد فتتحرك البرامج الأخرى بجانبها
   win.on('resized', () => {
     if (applying || docked === 'none') return;
@@ -124,6 +154,7 @@ ipcMain.handle('tcp:write', (e, id, bytes) => { const s = sockets.get(id); if (s
 ipcMain.handle('tcp:close', (e, id) => { const s = sockets.get(id); if (s) { try { s.destroy(); } catch (x) {} sockets.delete(id); } });
 
 ipcMain.handle('jd:version', () => app.getVersion());
+ipcMain.handle('jd:openSahab', () => { openSahab(); return true; });
 ipcMain.handle('jd:fit', (e, ar, headerH) => {
   const changed = Math.abs(ar - lastFit.ar) > 0.01;
   if (ar > 0.2 && ar < 3) lastFit = { ar, headerH: headerH || 44 };
@@ -140,9 +171,11 @@ ipcMain.handle('jd:state', () => ({ docked, onTop: win ? win.isAlwaysOnTop() : f
 
 app.whenReady().then(async () => {
   setupSession();
+  portal.setup(logLine);
   // افتح النافذة فورًا (الصفحة تُحمَّل بترويسة no-cache فتصل أحدث نسخة بلا انتظار)،
   // ثم امسح ذاكرة الصفحة في الخلفية دون تأخير الفتح
   createWindow();
+  openSahab();
   session.defaultSession.clearCache().catch(() => {});
   screen.on('display-metrics-changed', () => { if (docked !== 'none') setTimeout(() => applyDock(docked), 300); });
   // تحديث البرنامج نفسه تلقائيًا: يُحمَّل بصمت ويُثبَّت عند الإغلاق التالي
@@ -153,5 +186,6 @@ app.whenReady().then(async () => {
     setTimeout(check, 15000); setInterval(check, 6 * 3600 * 1000);
   }
 });
-app.on('before-quit', () => { try { if (win) appbar.undock(win); } catch (e) {} });
+app.on('before-quit', () => { app.isQuitting = true; try { if (win) appbar.undock(win); } catch (e) {} });
+// نافذة شاشة الجوال مسكّرة = البرنامج يطلع (سحاب والمحرك معه)
 app.on('window-all-closed', () => app.quit());

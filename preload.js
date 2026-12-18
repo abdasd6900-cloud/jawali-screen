@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('jawaliDesktop', {
   onTop: on => ipcRenderer.invoke('jd:onTop', on),
   autostart: on => ipcRenderer.invoke('jd:autostart', on),     // undefined = اقرأ الحالة فقط
   state: () => ipcRenderer.invoke('jd:state'),
+  openSahab: () => ipcRenderer.invoke('jd:openSahab'),       // نافذة سحاب + محرك مواقع الشركات
   // اتصال شبكي خام بالجوال (ADB على TCP) للواي فاي بدون كابل
   tcpConnect: (host, port) => ipcRenderer.invoke('tcp:connect', host, port),
   tcpWrite: (id, bytes) => ipcRenderer.invoke('tcp:write', id, bytes),
