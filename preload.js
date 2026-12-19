@@ -44,3 +44,8 @@ contextBridge.exposeInMainWorld('jawaliPortals', {
   glass: (on) => ipcRenderer.invoke('portal:glass', !!on),               // طبقة «أوقف العملية؟» وقت عملية شغّالة
   learn: (cmd, arg) => ipcRenderer.invoke('jd:portalLearn', cmd, arg),    // التعليم: state / takeOver / finish
 });
+// (19/12) واتساب ويب: حالته لشاشة جوالي (العرض الحي من jawaliPortals.embed('whatsapp', …)).
+contextBridge.exposeInMainWorld('jawaliWa', {
+  state: () => ipcRenderer.invoke('wa:state'),
+  reload: () => ipcRenderer.invoke('wa:reload'),
+});

@@ -33,3 +33,9 @@ contextBridge.exposeInMainWorld('sahabVault', {
   vaultGet: (k) => ipcRenderer.invoke('vault:get', k),
   vaultSet: (k, v) => ipcRenderer.invoke('vault:set', k, v),
 });
+// (19/12) واتساب ويب على الحاسوب: الحالة والإرسال (الاستقبال بيوصل لحاله على window.__waWebIn).
+contextBridge.exposeInMainWorld('sahabWa', {
+  state: () => ipcRenderer.invoke('wa:state'),
+  send: (to, text) => ipcRenderer.invoke('wa:send', to, text),
+  reload: () => ipcRenderer.invoke('wa:reload'),
+});

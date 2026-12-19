@@ -222,7 +222,9 @@ async function start(visible) {
   makeAvd(c.mode || 'phone');
   const m = MODES[c.mode] || MODES.phone;
   const args = ['-avd', AVD, '-no-boot-anim', '-no-audio', '-memory', '2048', '-cores', String(cores()), '-gpu', gpuMode(), '-skin', `${m.w}x${m.h}`, '-port', '5554'];
-  if (!visible) args.push('-qt-hide-window');
+  // (19/12) «لما كان برّا كان أفضل»: العرض جوّا شاشة جوالي وصل 0.4 صورة/ث (ترميز الفيديو جوّا المحاكي تقيل).
+  // فالمحاكي إله نافذته (سريعة، بكرت الشاشة)، والإظهار والإخفاء فوري بدون إعادة تشغيل (winShow).
+  wantVisible = !!visible;
   const t0 = Date.now();
   wantRunning = true;
   say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}${visible ? '، ظاهر' : '، مخفي'}، ${cores()} أنوية، الرسم: ${gpuMode() === 'host' ? 'كرت الشاشة' : 'تلقائي'})`);
@@ -241,10 +243,45 @@ async function start(visible) {
   for (let i = 0; i < 60; i++) {           // لحد 5 دقائق أول مرة (الإقلاع من الصفر)
     await new Promise((r) => setTimeout(r, 5000));
     if (!proc) return false;
-    if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(tail); return true; }
+    if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(tail); if (!wantVisible) await winShow(false); return true; }
   }
   say('error', 'المحاكي ما خلّص الإقلاع خلال 5 دقائق');
   return false;
+}
+
+let wantVisible = false;
+/**
+ * Shows / hides the emulator's own window at once (no restart): Windows' ShowWindow on the windows titled
+ * «Android Emulator - …» (its toolbar too). Returns how many windows; 0 = not found (logged).
+ */
+function winShow(show) {
+  if (process.platform !== 'win32') return Promise.resolve(0);
+  const ps = `Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public class SW { public delegate bool EP(IntPtr h, IntPtr l);
+[DllImport("user32.dll")] public static extern bool EnumWindows(EP f, IntPtr l);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
+"@
+$names = @(Get-Process -Name 'qemu-system-x86_64*','emulator*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+$n = 0
+[SW]::EnumWindows({ param($h, $l)
+  $pid2 = 0; [void][SW]::GetWindowThreadProcessId($h, [ref]$pid2)
+  if ($names -contains [int]$pid2) {
+    $sb = New-Object Text.StringBuilder 512; [void][SW]::GetWindowText($h, $sb, 512); $t = $sb.ToString()
+    if ($t -like 'Android Emulator*' -or $t -eq 'Emulator' -or $t -eq '') {
+      if ($t -ne '' -or ${show ? 0 : 1}) { [void][SW]::ShowWindow($h, ${show ? 5 : 0}); ${show ? 'if ($t -like "Android Emulator*") { [void][SW]::SetForegroundWindow($h) }' : ''}; if ($t -ne '') { $script:n++ } }
+    }
+  }
+  $true }, [IntPtr]::Zero) | Out-Null
+Write-Output $n`;
+  return run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], 20000).then((r) => {
+    const n = parseInt((r.out || '').trim(), 10) || 0;
+    note(`المحاكي: ${show ? 'نافذته ظاهرة' : 'نافذته مخفية'}${n ? '' : ' — ما لقيت نافذته (' + (r.err || '').slice(0, 120) + ')'}`);
+    return n;
+  });
 }
 
 /** (19/12) سجل السرعة: نوع الرسم اللي اختاره المحاكي، وحِمل أندرويد بعد دقيقتين — عشان نعرف السبب من الأرقام. */
@@ -329,7 +366,14 @@ function setup(logFn, noteFn) {
   ipcMain.handle('emu:accel', async (e) => (guard(e) ? accelCheck() : null));
   ipcMain.handle('emu:start', async (e, visible) => (guard(e) ? start(!!visible) : false));
   ipcMain.handle('emu:stop', async (e) => (guard(e) ? stop() : false));
-  ipcMain.handle('emu:show', async (e, visible) => { if (!guard(e)) return false; await stop(); return start(!!visible); });
+  ipcMain.handle('emu:show', async (e, visible) => {
+    if (!guard(e)) return false;
+    if (!proc) return start(!!visible);
+    wantVisible = !!visible;
+    const n = await winShow(!!visible);
+    if (!n) { note('المحاكي: ما لقيت نافذته — بعيد تشغيله ' + (visible ? 'ظاهر' : 'مخفي')); await stop(); return start(!!visible); }
+    return true;
+  });
   ipcMain.handle('emu:mode', async (e, mode) => {
     if (!guard(e) || !MODES[mode]) return false;
     const c = readCfg(); c.mode = mode; writeCfg(c);

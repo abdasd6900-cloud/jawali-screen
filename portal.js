@@ -6,7 +6,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ORIGIN = 'https://sahabpos.net';
-const LABELS = { sky: 'سكاي', layan: 'ليان', areen: 'أرين', aloha: 'ألوها', quickline: 'كويك لاين', main: 'الموقع' };
+const LABELS = { sky: 'سكاي', layan: 'ليان', areen: 'أرين', aloha: 'ألوها', quickline: 'كويك لاين', main: 'الموقع', whatsapp: 'واتساب' };
+// (19/12) واتساب ويب: نفس الحاضن والعرض الحي، بس جلسة خاصة فيه، وبدون أدوات مواقع الشركات.
+const WA_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const tabs = new Map();          // key → BrowserWindow
 let activeKey = 'main';
 const waits = new Map();         // token → { resolve, timer }
@@ -29,19 +31,21 @@ function makeWin(key) {
     autoHideMenuBar: true, icon: path.join(__dirname, 'build/icon.png'),
     webPreferences: { backgroundThrottling: false },
   });
+  const isWa = key === 'whatsapp';
   const view = new WebContentsView({
     webPreferences: {
-      preload: path.join(__dirname, 'preload-portal.js'), contextIsolation: true, nodeIntegration: false,
-      partition: 'persist:portals', backgroundThrottling: false,
+      preload: path.join(__dirname, isWa ? 'preload-wa.js' : 'preload-portal.js'), contextIsolation: true, nodeIntegration: false,
+      partition: isWa ? 'persist:wa' : 'persist:portals', backgroundThrottling: false,
     },
   });
+  if (isWa) view.webContents.setUserAgent(WA_UA);
   holder.contentView.addChildView(view);
   const fit = () => { if (embedded && embedded.key === key) return; const [w, h] = holder.getContentSize(); view.setBounds({ x: 0, y: 0, width: w, height: h }); };
   fit(); holder.on('resize', fit);
   // إغلاق النافذة = إخفاؤها (الجلسة تبقى)
   holder.on('close', (e) => { if (!app.isQuitting) { e.preventDefault(); holder.hide(); } });
   const wc = view.webContents;
-  wc.setWindowOpenHandler(({ url }) => { wc.loadURL(url); return { action: 'deny' }; });
+  wc.setWindowOpenHandler(({ url }) => { if (isWa) { shell.openExternal(url).catch(() => {}); return { action: 'deny' }; } wc.loadURL(url); return { action: 'deny' }; });
   const t = {
     key, holder, view, webContents: wc, fit,
     show() { unembed('نافذة كبيرة'); holder.show(); holder.focus(); },
@@ -165,6 +169,7 @@ function setup(logFn, mainFn) {
   ipcMain.handle('portal:tab', (e, key) => {
     if (!fromSahab(e)) return false;
     const k = key ? String(key) : 'main';
+    if (k === 'whatsapp') return false;   // واتساب ويب مش لأدوات مواقع الشركات
     if (pageWait && pageWait.win !== tabs.get(k)) { const p = pageWait; pageWait = null; clearTimeout(p.timer); p.resolve({ ok: false, error: 'replaced' }); }
     activeKey = k; active();
     return true;
@@ -185,7 +190,7 @@ function setup(logFn, mainFn) {
   // (19/12) العرض المباشر بشاشة جوالي: صورة صفحة شركة معيّنة بدون ما يتغيّر التبويب الشغّال (العملية ما بتتأثر).
   ipcMain.handle('portal:list', (e) => {
     if (!fromSahab(e)) return { tabs: [], active: '' };
-    return { active: activeKey, tabs: [...tabs.entries()].filter(([k, w]) => k !== 'main' && !w.isDestroyed()).map(([k, w]) => ({ key: k, label: LABELS[k] || k, url: w.webContents.getURL(), loading: w.webContents.isLoading() })) };
+    return { active: activeKey, tabs: [...tabs.entries()].filter(([k, w]) => k !== 'main' && k !== 'whatsapp' && !w.isDestroyed()).map(([k, w]) => ({ key: k, label: LABELS[k] || k, url: w.webContents.getURL(), loading: w.webContents.isLoading() })) };
   });
   ipcMain.handle('portal:peek', async (e, key, width, quality) => {
     if (!fromSahab(e)) return null;
@@ -224,4 +229,10 @@ function setup(logFn, mainFn) {
   });
 }
 
-module.exports = { setup, ORIGIN, unembed };
+/** A tab by key, made if missing (واتساب ويب). */
+function ensureTab(key) {
+  let t = tabs.get(key);
+  if (!t || t.isDestroyed()) { t = makeWin(key); tabs.set(key, t); }
+  return t;
+}
+module.exports = { setup, ORIGIN, unembed, ensureTab, tabs };
