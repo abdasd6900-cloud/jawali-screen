@@ -182,10 +182,10 @@ ipcMain.handle('jd:openSahab', () => { openSahab(); return true; });
 ipcMain.handle('jd:primaryDevice', async (e, want) => {
   if (!sahabWin || sahabWin.isDestroyed()) return { ok: false, msg: 'نافذة سحاب مسكّرة — افتحها من زر «سحاب»' };
   try {
-    const arg = want === 'phone' || want === 'emulator' ? JSON.stringify(want) : 'undefined';
+    const arg = want === 'phone' || want === 'emulator' || want === 'pc' ? JSON.stringify(want) : 'undefined';
     const r = await sahabWin.webContents.executeJavaScript(`(window.__primaryDevice ? window.__primaryDevice(${arg}) : null)`, true);
     if (!r) return { ok: false, msg: 'سحاب لسا ما حمّل — استنى دقيقة' };
-    if (want) logLine('emulator', 'الجهاز الأساسي من شاشة جوالي: ' + (r.value === 'emulator' ? 'المحاكي' : 'جوال المحل'));
+    if (want) logLine('emulator', 'الجهاز الأساسي من شاشة جوالي: ' + (r.value === 'emulator' ? 'المحاكي' : r.value === 'pc' ? 'الحاسوب (الأذن على الحاسوب)' : 'جوال المحل'));
     return { ok: true, value: r.value };
   } catch (x) { logLine('emulator', 'تغيير الجهاز الأساسي فشل: ' + String(x && x.message || x)); return { ok: false, msg: String(x && x.message || x).slice(0, 150) }; }
 });

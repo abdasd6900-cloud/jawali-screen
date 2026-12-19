@@ -118,14 +118,16 @@ function setup({ logFn, sahabFn, portalMod }) {
   ipcMain.on('wa:in', (e, o) => {
     try { if (e.sender !== wc()) return; } catch (x) { return; }
     if (!o || !o.title || !o.body) return;
-    const key = o.title + '|' + o.body;
+    const key = (o.src === 'self' ? 'self|' : '') + o.title + '|' + o.body;
     const now = Date.now();
-    if (now - (recent.get(key) || 0) < 30000) return;      // نفس الرسالة من الإشعار ومن المحادثة المفتوحة
+    // نفس الرسالة من الإشعار ومن المحادثة المفتوحة — إلا إذا وصلت الصورة/التسجيل نفسه هالمرة (سحاب بيقراه لحاله)
+    if (now - (recent.get(key) || 0) < 30000 && !(o.media && o.media.base64)) return;
     recent.set(key, now);
     for (const [k, t] of recent) if (now - t > 120000) recent.delete(k);
-    inCount++;
+    if (o.src !== 'self') inCount++;
+    if (o.media && o.media.base64) log('whatsapp', 'صورة/تسجيل من المحادثة المفتوحة (' + o.title + '، ' + Math.round(o.media.base64.length * 0.75 / 1024) + 'KB) ← سحاب');
     const s = getSahab();
-    if (s && !s.isDestroyed()) s.webContents.executeJavaScript(`window.__waWebIn && window.__waWebIn(${JSON.stringify({ title: o.title, body: o.body.slice(0, 4000), src: o.src, at: o.at })})`).catch(() => {});
+    if (s && !s.isDestroyed()) s.webContents.executeJavaScript(`window.__waWebIn && window.__waWebIn(${JSON.stringify({ title: o.title, body: o.body.slice(0, 4000), src: o.src, at: o.at, tag: String(o.tag || ''), media: o.media && o.media.base64 ? { mime: String(o.media.mime || ''), base64: String(o.media.base64) } : undefined })})`).catch(() => {});
   });
   ipcMain.handle('wa:state', async (e) => (fromSahab(e) ? { ...(await state()), inCount, sentCount, failCount, queued: queue.length } : null));
   ipcMain.handle('wa:send', (e, to, text) => {

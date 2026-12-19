@@ -6,7 +6,25 @@ contextBridge.exposeInMainWorld('__sahabWa', {
 });
 webFrame.executeJavaScript(`(function(){
   if (window.__sahabWaHooked) return; window.__sahabWaHooked = true;
-  var tell = function (src, title, body, tag) { try { window.__sahabWa.msg({ src: src, title: String(title || ''), body: String(body || ''), tag: String(tag || ''), at: Date.now() }); } catch (e) {} };
+  var tell = function (src, title, body, tag, media) { try { window.__sahabWa.msg({ src: src, title: String(title || ''), body: String(body || ''), tag: String(tag || ''), at: Date.now(), media: media || null }); } catch (e) {} };
+  // (19/12) الصورة / التسجيل نفسه من المحادثة المفتوحة (لقراءة الإيصالات والرسائل الصوتية بسحاب) — حتى 8MB.
+  var grab = function (row) {
+    return new Promise(function (done) {
+      try {
+        var el = null, imgs = row.querySelectorAll('img[src^="blob:"]');
+        for (var k = 0; k < imgs.length; k++) { if (!el || imgs[k].naturalWidth * imgs[k].naturalHeight > el.naturalWidth * el.naturalHeight) el = imgs[k]; }
+        if (!el) el = row.querySelector('audio[src^="blob:"]');
+        if (!el) return done(null);
+        fetch(el.src).then(function (r) { return r.blob(); }).then(function (b) {
+          if (!b || b.size < 300 || b.size > 8 * 1024 * 1024) return done(null);
+          var fr = new FileReader();
+          fr.onload = function () { var u = String(fr.result || ''); var i = u.indexOf(','); done(i > 0 ? { mime: b.type || (el.tagName === 'AUDIO' ? 'audio/ogg' : 'image/jpeg'), base64: u.slice(i + 1) } : null); };
+          fr.onerror = function () { done(null); };
+          fr.readAsDataURL(b);
+        }).catch(function () { done(null); });
+      } catch (e) { done(null); }
+    });
+  };
   // 1) الإشعارات (رسالة بمحادثة مش مفتوحة)
   var N = window.Notification;
   if (N) {
@@ -33,7 +51,19 @@ webFrame.executeJavaScript(`(function(){
       if (!ready) continue;
       var t = rows[i].querySelector('.selectable-text, [data-pre-plain-text] span');
       var body = t ? t.innerText : (rows[i].querySelector('img') ? '📷 صورة' : (rows[i].querySelector('[data-icon*="audio"], [data-icon*="ptt"]') ? '🎤 رسالة صوتية' : ''));
-      if (body) tell('open-chat', chat, body, id);
+      if (body && /^(📷|🎤)/.test(body)) { (function (r, c, bd, d) { setTimeout(function () { grab(r).then(function (m) { tell('open-chat', c, bd, d, m); }); }, 1500); })(rows[i], chat, body, id); }
+      else if (body) tell('open-chat', chat, body, id);
+    }
+    // (19/12) رسائل صاحب المحل اللي بيكتبها بإيده بالمحادثة المفتوحة: الأذن بتسكت 30 دقيقة عن هالزبون (متل الجوال).
+    // ردود الأذن نفسها بتطلع هون كمان — سحاب بيعرفها (بتنحفظ قبل الإرسال) وما بيعتبرها منه.
+    var mine = document.querySelectorAll('[data-id^="true_"]');
+    for (var j = 0; j < mine.length; j++) {
+      var mid = mine[j].getAttribute('data-id'); if (!mid || seen.has(mid)) continue;
+      seen.add(mid);
+      if (!ready) continue;
+      var mt = mine[j].querySelector('.selectable-text, [data-pre-plain-text] span');
+      var mb = mt ? mt.innerText : (mine[j].querySelector('img') ? '📷 صورة' : '');
+      if (mb) tell('self', chat, mb, mid);
     }
   };
   new MutationObserver(function () { clearTimeout(window.__sahabWaT); window.__sahabWaT = setTimeout(scan, 300); }).observe(document, { childList: true, subtree: true });
