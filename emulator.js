@@ -268,30 +268,49 @@ let wantVisible = false;
  */
 function winShow(show) {
   if (process.platform !== 'win32') return Promise.resolve(0);
+  // (19/12: ظهر شريط الأزرار بس، والشاشة نفسها ضلت مخفية — هي نافذة بلا عنوان) — الإخفاء بيحفظ أرقام كل النوافذ
+  // الظاهرة للمحاكي بملف، والإظهار بيرجّع نفسها بالضبط.
+  const file = path.join(sdk(), 'emu-windows.txt').replace(/'/g, "''");
   const ps = `Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Text;
 public class SW { public delegate bool EP(IntPtr h, IntPtr l);
 [DllImport("user32.dll")] public static extern bool EnumWindows(EP f, IntPtr l);
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
 "@
-$names = @(Get-Process -Name 'qemu-system-x86_64*','emulator*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+$ids = @(Get-Process -Name 'qemu-system-x86_64*','emulator*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+$file = '${file}'
 $n = 0
+$main = [IntPtr]::Zero
+$mine = New-Object System.Collections.ArrayList
 [SW]::EnumWindows({ param($h, $l)
-  $pid2 = 0; [void][SW]::GetWindowThreadProcessId($h, [ref]$pid2)
-  if ($names -contains [int]$pid2) {
+  $p2 = 0; [void][SW]::GetWindowThreadProcessId($h, [ref]$p2)
+  if ($ids -contains [int]$p2) {
     $sb = New-Object Text.StringBuilder 512; [void][SW]::GetWindowText($h, $sb, 512); $t = $sb.ToString()
-    if ($t -like 'Android Emulator*' -or $t -eq 'Emulator' -or $t -eq '') {
-      if ($t -ne '' -or ${show ? 0 : 1}) { [void][SW]::ShowWindow($h, ${show ? 5 : 0}); ${show ? 'if ($t -like "Android Emulator*") { [void][SW]::SetForegroundWindow($h) }' : ''}; if ($t -ne '') { $script:n++ } }
-    }
+    if ($t -like 'Android Emulator*') { $script:main = $h }
+    [void]$script:mine.Add(@{ h = $h; t = $t; v = [SW]::IsWindowVisible($h) })
   }
   $true }, [IntPtr]::Zero) | Out-Null
+if (${show ? '$true' : '$false'}) {
+  $saved = @(); if (Test-Path $file) { $saved = Get-Content $file | Where-Object { $_ } | ForEach-Object { [IntPtr][long]$_ } }
+  foreach ($h in $saved) { if ([SW]::IsWindow($h)) { [void][SW]::ShowWindow($h, 5); $n++ } }
+  # ما في ملف (انخبّت بنسخة قديمة): نوافذه اللي بلا عنوان كمان (فيهن الشاشة نفسها)
+  if ($n -eq 0) { foreach ($w in $mine) { if ($w.t -eq '' -or $w.t -eq 'Emulator' -or $w.t -like 'Android Emulator*') { [void][SW]::ShowWindow($w.h, 5); $n++ } } }
+  if ($main -ne [IntPtr]::Zero) { [void][SW]::ShowWindow($main, 5); [void][SW]::SetForegroundWindow($main); if ($n -eq 0) { $n = 1 } }
+} else {
+  $vis = @($mine | Where-Object { $_.v })
+  if ($vis.Count -gt 0) { ($vis | ForEach-Object { [long]$_.h }) -join [Environment]::NewLine | Set-Content $file }
+  foreach ($w in $vis) { [void][SW]::ShowWindow($w.h, 0); $n++ }
+  if ($n -eq 0 -and $main -ne [IntPtr]::Zero) { $n = 1 }
+}
 Write-Output $n`;
   return run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], 20000).then((r) => {
     const n = parseInt((r.out || '').trim(), 10) || 0;
-    note(`المحاكي: ${show ? 'نافذته ظاهرة' : 'نافذته مخفية'}${n ? '' : ' — ما لقيت نافذته (' + (r.err || '').slice(0, 120) + ')'}`);
+    note(`المحاكي: ${show ? 'نافذته ظاهرة' : 'نافذته مخفية'} (${n} نافذة)${n ? '' : ' — ما لقيت نافذته (' + (r.err || '').slice(0, 160) + ')'}`);
     return n;
   });
 }
