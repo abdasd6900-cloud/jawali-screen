@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('sahabEmulator', {
   start: () => ipcRenderer.invoke('emu:start'),
   reset: () => ipcRenderer.invoke('emu:reset'),
   stop: () => ipcRenderer.invoke('emu:stop'),
+  code: (provider, since, timeoutMs) => ipcRenderer.invoke('emu:code', provider, since, timeoutMs),
+  ondemand: (on) => ipcRenderer.invoke('emu:ondemand', !!on),
   mode: (m) => ipcRenderer.invoke('emu:mode', m),
   autostart: (on) => ipcRenderer.invoke('emu:autostart', !!on),
   apk: (urls, sha256, size) => ipcRenderer.invoke('emu:apk', urls, sha256, size),

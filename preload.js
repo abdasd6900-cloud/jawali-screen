@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('jawaliDesktop', {
 // (19/12) محاكي سحاب: أزراره صارت بتبويب «المحاكي» بشاشة جوالي.
 contextBridge.exposeInMainWorld('jawaliEmulator', {
   status: () => ipcRenderer.invoke('emu:status'),
+  ondemand: (on) => ipcRenderer.invoke('emu:ondemand', !!on),
   accept: () => ipcRenderer.invoke('emu:accept'),
   install: () => ipcRenderer.invoke('emu:install'),
   accel: () => ipcRenderer.invoke('emu:accel'),

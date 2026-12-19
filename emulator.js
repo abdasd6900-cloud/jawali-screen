@@ -223,6 +223,93 @@ async function killStale(why) {
   note(`المحاكي: ${why} — سكّرت بالقوة: ${done.length ? done.join('، ') : 'ولا إشي'}؛ أقفال انمسحت: ${locks}`);
   await new Promise((r) => setTimeout(r, 2000));
 }
+/*
+ * (19/12 «بدي اخلي كل الشغل من برنامج الحاسوب» + «كود الواتس من المحاكي بيفتحه وبيسكره بعدها»):
+ * المحاكي وقت الحاجة بس — ماسك واتساب المحل. بيشتغل لحاله لكود شركة (ليان) وبيطفي بعد ما ياخذه، وربع ساعة كل 3 أيام
+ * حتى ما ينفصل واتساب ويب. الكود بينقرا من إشعار واتساب على المحاكي (أو من شاشة واتساب) — ما بينكتب بأي سجل.
+ * لما يشتغل لهيك: سحاب على المحاكي بيتوقّف (رد واحد بس — الحاسوب).
+ */
+const SAHAB_PKG = 'com.sahab.pos';
+const WA_PKGS = ['com.whatsapp', 'com.whatsapp.w4b'];
+const NAMES = { layan: /layan|ليان/i, areen: /areen|أرين|ارين/i, aloha: /aloha|ألوها|الوها/i, sky: /sky|سكاي/i, quickline: /quick|كويك/i };
+let byNeed = null;                 // 'code' | 'keepalive' — المحاكي اشتغل لحاله لهالسبب (مش إنت)
+const onDemand = () => readCfg().onDemand !== false;
+const codeIn = (t) => { const m = String(t || '').match(/(?:^|\D)(\d{4,8})(?!\d)/); return m ? m[1] : ''; };
+const looksCode = (t) => /verification|code|otp|رمز|كود|التحقق/i.test(String(t || ''));
+/** إشعارات واتساب على المحاكي: [{title, text, when}] */
+async function waNotifs() {
+  const r = await adb(['shell', 'dumpsys', 'notification', '--noredact'], 20000);
+  if (!r.ok) return null;
+  const out = [];
+  for (const blk of r.out.split(/NotificationRecord\(/).slice(1)) {
+    if (!WA_PKGS.some((p) => blk.includes('pkg=' + p))) continue;
+    const g = (k) => { const m = blk.match(new RegExp(k.replace('.', '\\.') + '=\\S+ \\(([\\s\\S]*?)\\)\\s*\\n')); return m ? m[1] : ''; };
+    const when = Number((blk.match(/\bwhen=(\d{10,})/) || [])[1]) || 0;
+    out.push({ title: g('android.title'), text: [g('android.text'), g('android.bigText'), g('android.textLines')].join(' '), when });
+  }
+  return out;
+}
+/** شاشة واتساب (قائمة المحادثات): [{title, text}] — لما الإشعار مش موجود. */
+async function waScreen() {
+  await adb(['shell', 'monkey', '-p', 'com.whatsapp', '-c', 'android.intent.category.LAUNCHER', '1'], 15000);
+  await new Promise((r) => setTimeout(r, 2500));
+  const d = await adb(['shell', 'uiautomator', 'dump', '/sdcard/wa_ui.xml'], 20000);
+  if (!d.ok) return null;
+  const c = await adb(['shell', 'cat', '/sdcard/wa_ui.xml'], 15000);
+  await adb(['shell', 'rm', '-f', '/sdcard/wa_ui.xml'], 10000);
+  if (!c.ok) return null;
+  const texts = [...c.out.matchAll(/text="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+  const rows = [];
+  for (let i = 0; i < texts.length; i++) rows.push({ title: texts[i], text: texts.slice(i + 1, i + 4).join(' ') });
+  return rows;
+}
+async function sahabQuiet(why) {
+  const r = await adb(['shell', 'am', 'force-stop', SAHAB_PKG], 15000);
+  note(`المحاكي: سحاب عليه توقّف (${why}) — الرد على الزباين من الحاسوب بس` + (r.ok ? '' : ' — ما زبط: ' + (r.err || '').slice(0, 100)));
+}
+async function stopIfByNeed(reason, delayMs) {
+  await new Promise((r) => setTimeout(r, delayMs));
+  if (byNeed !== reason) return;   // إنت شغّلته بنفسك بعدها، أو سبب ثاني ماسكه
+  byNeed = null;
+  note(`المحاكي: خلص (${reason === 'code' ? 'كود الشركة' : 'ربط واتساب ويب'}) — بطفيه`);
+  await stop();
+}
+/** كود شركة من واتساب المحاكي. بيرجع {ok, code} أو {ok:false, msg}. الكود ما بينكتب بالسجل. */
+async function waCode(provider, since, timeoutMs) {
+  const name = NAMES[provider] || new RegExp(String(provider || ''), 'i');
+  const label = { layan: 'ليان', areen: 'أرين', aloha: 'ألوها', sky: 'سكاي', quickline: 'كويك لاين' }[provider] || provider;
+  const wasUp = !!proc && (await booted());
+  if (!wasUp) {
+    if (!readCfg().licenseAccepted || !fs.existsSync(emuExe())) { note(`كود ${label}: المحاكي مش منزّل — ما في مين ياخذ الكود`); return { ok: false, msg: 'المحاكي مش منزّل' }; }
+    byNeed = 'code';
+    note(`كود ${label}: بشغّل المحاكي حتى آخذ الكود من واتساب`);
+    const ok = await start();
+    if (!ok) { byNeed = null; note(`كود ${label}: المحاكي ما اشتغل — ما في كود`); return { ok: false, msg: 'المحاكي ما اشتغل' }; }
+    await sahabQuiet('اشتغل لكود ' + label);
+  }
+  const before = new Set();
+  // الأكواد الموجودة قبل الطلب (إشعار قديم بلا وقت، أو آخر رسالة بالشاشة) ما بتنأخذ.
+  try { (await waNotifs() || []).filter((x) => !x.when && name.test(x.title) && looksCode(x.text)).forEach((x) => before.add(codeIn(x.text))); } catch (e) {}
+  try { (await waScreen() || []).filter((x) => name.test(x.title) && looksCode(x.text)).forEach((x) => before.add(codeIn(x.text))); } catch (e) {}
+  const end = Date.now() + (timeoutMs || 180000);
+  let got = '', from = '', n = 0;
+  while (!got && Date.now() < end) {
+    n++;
+    const ns = await waNotifs();
+    for (const x of (ns || [])) {
+      if (name.test(x.title) && looksCode(x.text) && (x.when ? x.when >= since - 60000 : true)) { const c = codeIn(x.text); if (c && (x.when || !before.has(c))) { got = c; from = 'إشعار واتساب'; } }
+    }
+    if (!got && n % 3 === 0) {
+      for (const x of (await waScreen() || [])) {
+        if (name.test(x.title) && looksCode(x.text)) { const c = codeIn(x.text); if (c && !before.has(c)) { got = c; from = 'شاشة واتساب'; break; } }
+      }
+    }
+    if (!got) await new Promise((r) => setTimeout(r, 3000));
+  }
+  note(got ? `كود ${label}: انقرا من ${from} على المحاكي ✅ (بعد ${Math.round((Date.now() - since) / 1000)} ث)` : `كود ${label}: ما وصل على واتساب المحاكي خلال ${Math.round((timeoutMs || 180000) / 60000)} دقائق`);
+  if (!wasUp && byNeed === 'code') stopIfByNeed('code', 20000);
+  return got ? { ok: true, code: got } : { ok: false, msg: 'ما وصل الكود' };
+}
 /** (19/12 «المحاكي معلق ع واتس اب من نص ساعة»): نسخة شغّالة من قبل بنتبنّاها بدل ما نسكّرها — ما في عملية إلنا عليها. */
 function adopt() {
   const me = { adopted: true, kill() {} };
@@ -317,7 +404,7 @@ async function startOnce() {
       note('المحاكي: نوافذه — ' + (lines || 'ما لقيت إشي') + ' (1 = ظاهرة)');
       if (w.ok && !/:1:/.test(w.out || '')) note('المحاكي: ما لقيت نافذته ظاهرة بعد 15 ثانية — (' + (lines || 'لا شيء') + ')');
     }
-    if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(readTail()); return true; }
+    if (await booted()) { lastBootOkAt = Date.now(); try { const cc = readCfg(); cc.waSeenAt = Date.now(); writeCfg(cc); } catch (e) {} say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(readTail()); return true; }
     if (i === 60) note('المحاكي: صارله 5 دقائق عم يقلع — بستنى لحد 10 (ما بسكّره)');
   }
   say('error', 'المحاكي ما خلّص الإقلاع خلال 10 دقائق — اضغط «⏹️ إيقاف» وبعدين «▶️ تشغيل»؛ إذا تكرر: «🗑 حذف كامل»');
@@ -420,7 +507,7 @@ function setup(logFn, noteFn) {
     if (!guard(e)) return null;
     const c = readCfg();
     return { ...state, saver: !!c.saver, installed: fs.existsSync(emuExe()) && fs.existsSync(path.join(imgDir(), 'system.img')), running: !!proc, booted: proc ? await booted() : false,
-      mode: c.mode || 'phone', licenseAccepted: !!c.licenseAccepted, autoStart: c.autoStart !== false, apkSha: c.apkSha || '' };
+      mode: c.mode || 'phone', licenseAccepted: !!c.licenseAccepted, autoStart: c.autoStart !== false, onDemand: c.onDemand !== false, byNeed, waSeenAt: c.waSeenAt || 0, apkSha: c.apkSha || '' };
   });
   ipcMain.handle('emu:accept', (e) => { if (!guard(e)) return false; const c = readCfg(); c.licenseAccepted = true; c.acceptedAt = new Date().toISOString(); writeCfg(c); log('emulator', 'صاحب المحل وافق على رخصة أدوات أندرويد من جوجل'); return true; });
   ipcMain.handle('emu:install', async (e) => {
@@ -428,7 +515,9 @@ function setup(logFn, noteFn) {
     try { await install(); return { ok: true }; } catch (x) { say('error', 'التنزيل/التجهيز: ' + String(x.message || x)); return { ok: false, msg: state.msg }; }
   });
   ipcMain.handle('emu:accel', async (e) => (guard(e) ? accelCheck() : null));
-  ipcMain.handle('emu:start', async (e) => (guard(e) ? start() : false));
+  ipcMain.handle('emu:start', async (e) => { if (!guard(e)) return false; byNeed = null; return start(); });
+  ipcMain.handle('emu:code', async (e, provider, since, timeoutMs) => (guard(e) ? waCode(String(provider || ''), Number(since) || Date.now(), Math.min(Number(timeoutMs) || 180000, 600000)) : { ok: false }));
+  ipcMain.handle('emu:ondemand', (e, on) => { if (!guard(e)) return false; const c = readCfg(); c.onDemand = !!on; writeCfg(c); note(on ? 'المحاكي: وقت الحاجة بس (كود الشركات + ربط واتساب كل 3 أيام)' : 'المحاكي: بيشتغل مع البرنامج'); return true; });
   ipcMain.handle('emu:stop', async (e) => (guard(e) ? stop() : false));
   ipcMain.handle('emu:mode', async (e, mode) => {
     if (!guard(e) || !MODES[mode]) return false;
@@ -464,7 +553,28 @@ function setup(logFn, noteFn) {
   ipcMain.handle('emu:apk', async (e, urls, sha256, size) => (guard(e) ? installApk(urls, sha256, size) : { ok: false }));
 
   // تشغيل مع البرنامج + حارس كل دقيقة (وقف بخطأ = بيرجع، لحد 3 مرات بالساعة؛ ما بيرد 5 دقائق = إعادة تشغيل)
-  setTimeout(() => { const c = readCfg(); if (c.autoStart !== false && c.licenseAccepted && fs.existsSync(emuExe())) start(); }, 20000);
+  setTimeout(async () => {
+    const c = readCfg();
+    if (!c.licenseAccepted || !fs.existsSync(emuExe())) return;
+    if (c.onDemand !== false) {
+      // وقت الحاجة: ما بيشتغل مع البرنامج. إذا كان شغّال من قبل (وإنت مش شغّله)، بيضل — بتطفيه من «⏹️ إيقاف».
+      note('المحاكي: وقت الحاجة بس — ما بيشتغل مع البرنامج (بيشتغل لحاله لكود الشركات وربع ساعة كل 3 أيام)');
+      if (await present()) start();
+      return;
+    }
+    if (c.autoStart !== false) start();
+  }, 20000);
+  // ربط واتساب ويب: إذا واتساب المحاكي غاب 3 أيام، بيشغّله ربع ساعة وبيطفيه.
+  setInterval(async () => {
+    try {
+      const c = readCfg();
+      if (!onDemand() || !c.licenseAccepted || !fs.existsSync(emuExe()) || proc || starting) return;
+      if (Date.now() - (c.waSeenAt || 0) < 3 * 86400000) return;
+      byNeed = 'keepalive';
+      note('المحاكي: صارله 3 أيام مطفي — بشغّله ربع ساعة حتى يضل واتساب ويب مربوط');
+      if (await start()) { await sahabQuiet('ربط واتساب ويب'); stopIfByNeed('keepalive', 15 * 60000); } else byNeed = null;
+    } catch (x) { note('المحاكي: ربط واتساب كل 3 أيام فشل — ' + String(x && x.message || x).slice(0, 150)); }
+  }, 60 * 60000);
   let gaveUpSaid = false;
   setInterval(async () => {
     if (!wantRunning || starting) return;
