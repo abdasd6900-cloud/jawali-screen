@@ -6,6 +6,9 @@ const path = require('path');
 const ORIGIN = 'https://sahabpos.net';
 let win = null;
 let log = () => {};
+// (19/12) الراوتر بيقبل دخول واحد بس: صاحب المحل بيفتح نفس هالنافذة (نفس الدخول)، وسحاب بيوقف عن الراوتر وهي مفتوحة.
+let ownerOpen = false;
+const OWNER_BUSY = 'صاحب المحل فاتح صفحة الراوتر'; 
 
 function fromSahab(e) {
   try { return (e.senderFrame ? e.senderFrame.url : e.sender.getURL()).startsWith(ORIGIN); } catch (x) { return false; }
@@ -28,6 +31,7 @@ function routerWin() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, partition: 'persist:router', backgroundThrottling: false },
   });
   win.on('close', (e) => { if (!app.isQuitting) { e.preventDefault(); win.hide(); } });
+  win.on('hide', () => { if (ownerOpen) { ownerOpen = false; log('router', 'صفحة الراوتر تسكّرت — سحاب رجع يستعمل الراوتر'); } });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => { if (!localUrl(url)) { e.preventDefault(); log('router', 'منع فتح صفحة خارج الشبكة: ' + url); } });
   win.webContents.on('render-process-gone', (e, d) => log('router', 'صفحة الراوتر توقفت: ' + d.reason));
@@ -39,6 +43,7 @@ function setup(logFn) {
   ipcMain.handle('router:load', (e, url, timeoutMs) => {
     if (!fromSahab(e)) return { ok: false, error: 'ممنوع' };
     if (!localUrl(url)) return { ok: false, error: 'العنوان ليس من الشبكة الداخلية' };
+    if (ownerOpen) return { ok: false, error: OWNER_BUSY, owner: true };
     const w = routerWin();
     return new Promise((resolve) => {
       let done = false;
@@ -54,6 +59,7 @@ function setup(logFn) {
   // A step on the router's page: the script's value (a promise is awaited), as JSON text.
   ipcMain.handle('router:eval', async (e, script, timeoutMs) => {
     if (!fromSahab(e)) return JSON.stringify({ ok: false, error: 'ممنوع' });
+    if (ownerOpen) return JSON.stringify({ ok: false, error: OWNER_BUSY, owner: true });
     const w = routerWin();
     if (!localUrl(w.webContents.getURL())) return JSON.stringify({ ok: false, error: 'صفحة الراوتر غير مفتوحة' });
     try {
@@ -69,6 +75,21 @@ function setup(logFn) {
     return true;
   });
   ipcMain.handle('router:url', (e) => (fromSahab(e) && win && !win.isDestroyed() ? win.webContents.getURL() : ''));
+  ipcMain.handle('router:owner', (e) => (fromSahab(e) ? ownerOpen : false));
 }
 
-module.exports = { setup };
+/** صاحب المحل بيفتح صفحة الراوتر: نفس نافذة سحاب (نفس الدخول — الراوتر بيطلّع حدا إذا انفتح من مكانين). */
+async function openForOwner(address) {
+  const w = routerWin();
+  ownerOpen = true;
+  log('router', 'صاحب المحل فتح صفحة الراوتر من شاشة جوالي — سحاب وقف عن الراوتر لحد ما تتسكر (الرسائل من شريحة الجوال)');
+  if (!localUrl(w.webContents.getURL())) {
+    const base = /^https?:\/\//.test(address || '') ? address : (address ? 'http://' + address : '');
+    if (!base || !localUrl(base)) { ownerOpen = false; log('router', 'فتح صفحة الراوتر ما زبط: عنوانه مش معروف (افتح سحاب أول)'); return { ok: false, msg: 'عنوان الراوتر مش معروف — افتح سحاب أول' }; }
+    w.loadURL(base).catch(() => {});
+  }
+  w.show(); w.focus();
+  return { ok: true };
+}
+
+module.exports = { setup, openForOwner };

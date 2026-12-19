@@ -177,6 +177,12 @@ ipcMain.handle('jd:health', async () => {
   return out;
 });
 ipcMain.handle('jd:openSahab', () => { openSahab(); return true; });
+// (19/12) صفحة الراوتر لصاحب المحل: نفس دخول سحاب (عنوانه من سحاب)، وسحاب بيوقف عن الراوتر وهي مفتوحة.
+ipcMain.handle('jd:routerOpen', async () => {
+  let address = '';
+  try { if (sahabWin && !sahabWin.isDestroyed()) address = String(await sahabWin.webContents.executeJavaScript('window.__routerAddress || ""', true) || ''); } catch (x) { logLine('router', 'ما قدرت أعرف عنوان الراوتر من سحاب: ' + String(x && x.message || x)); }
+  return router.openForOwner(address);
+});
 // (19/12) أزرار المحاكي صارت بشاشة جوالي؛ تثبيت نسخة سحاب بدّه روابط من حساب سحاب — فبتطلبها نافذة سحاب.
 // (19/12) «الجهاز الأساسي» (جوال المحل / المحاكي) إعداد بسحاب — بشاشة جوالي بيتقرا وبيتغيّر من نافذة سحاب.
 ipcMain.handle('jd:primaryDevice', async (e, want) => {

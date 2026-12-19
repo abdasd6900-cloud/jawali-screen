@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('sahabRouter', {
   eval: (script, timeoutMs) => ipcRenderer.invoke('router:eval', script, timeoutMs),
   show: (show) => ipcRenderer.invoke('router:show', !!show),
   url: () => ipcRenderer.invoke('router:url'),
+  owner: () => ipcRenderer.invoke('router:owner'),
 });
 // محاكي سحاب (المحاكي الرسمي من جوجل، يديره البرنامج).
 contextBridge.exposeInMainWorld('sahabEmulator', {
