@@ -14,12 +14,10 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, 
 const PHONE_W = 412, PHONE_H = 915;
 // (19/12 صورة: الصفحة صغيرة ومقصوصة) — «جوال» حقيقي: محاكاة شاشة جوال بكروميوم (عرض 412، والصفحات اللي ما إلها
 // إعداد جوال بتنرسم عريضة وبتتصغّر لتدخل — متل متصفح الجوال بالضبط)، و«scale» بيكبّرها لتعبّي عرض المكان.
-function phoneView(wc, width, height) {
-  try {
-    const s = Math.max(0.5, Math.min(2, (width || PHONE_W) / PHONE_W));
-    const h = Math.round((height || PHONE_H) / s);
-    wc.enableDeviceEmulation({ screenPosition: 'mobile', screenSize: { width: PHONE_W, height: h }, viewPosition: { x: 0, y: 0 }, viewSize: { width: PHONE_W, height: h }, deviceScaleFactor: 0, scale: s });
-  } catch (x) {}
+function phoneView(wc, width) {
+  // (19/12 «لما اضغط على فتح موقع الشركه بسكر برنامج شاشة جوالي») — محاكاة الجهاز (enableDeviceEmulation) كانت بتطيّح
+  // البرنامج كله؛ رجعنا للتكبير العادي: عرض الصفحة 412 (جوال) مكبّر ليعبّي المكان كله، بدون فراغ.
+  try { if (!wc || wc.isDestroyed()) return; wc.setZoomFactor(Math.max(0.5, Math.min(2.5, (width || PHONE_W) / PHONE_W))); } catch (x) {}
 }
 const WA_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const tabs = new Map();          // key → BrowserWindow
@@ -52,7 +50,7 @@ function makeWin(key) {
     },
   });
   view.webContents.setUserAgent(isWa ? WA_UA : PHONE_UA);
-  if (!isWa) { phoneView(view.webContents); view.webContents.on('dom-ready', () => { const e = embedded && embedded.key === key ? embedded.rect : null; phoneView(view.webContents, e && e.width, e && e.height); }); }
+  if (!isWa) { phoneView(view.webContents); view.webContents.on('dom-ready', () => { const e = embedded && embedded.key === key ? embedded.rect : null; phoneView(view.webContents, e && e.width); }); }
   holder.contentView.addChildView(view);
   const fit = () => { if (embedded && embedded.key === key) return; const [w, h] = holder.getContentSize(); view.setBounds({ x: 0, y: 0, width: w, height: h }); };
   fit(); holder.on('resize', fit);
@@ -95,7 +93,7 @@ function embed(key, rect) {
   embedded.rect = r;
   // صفحة شركة: شاشة جوال بتعبّي المكان (عرض 412 مكبّر لعرض المكان، وبطوله كله)
   let b = r;
-  if (t.key !== 'whatsapp') phoneView(t.view.webContents, r.width, r.height);
+  if (t.key !== 'whatsapp') phoneView(t.view.webContents, r.width);
   embedded.rect = b;
   t.view.setBounds(b);
   placeGlass();

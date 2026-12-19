@@ -32,6 +32,8 @@ const MANUAL_URL = 'https://github.com/abdasd6900-cloud/jawali-screen/releases/l
 let sahabWin = null;
 function logLine(place, msg) {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'sahab-pc.log'), `${new Date().toISOString()} [${place}] ${msg}\n`); } catch (e) {}
+  // (19/12) آخر 5 أسطر بملف «run.json»: إذا البرنامج طاح فجأة، الفتحة الجاية بتكتب بالسجل شو كان آخر إشي صار.
+  try { runState.last = [...(runState.last || []), `${new Date().toISOString().slice(11, 19)} [${place}] ${String(msg).slice(0, 160)}`].slice(-5); saveRun(); } catch (e) {}
 }
 function openSahab() {
   if (sahabWin && !sahabWin.isDestroyed()) { if (sahabWin.isMinimized()) sahabWin.restore(); sahabWin.show(); sahabWin.focus(); return; }
@@ -200,6 +202,7 @@ ipcMain.handle('jd:portalLearn', async (e, cmd, arg) => {
   if (!sahabWin || sahabWin.isDestroyed()) return { ok: false, msg: 'نافذة سحاب مسكّرة' };
   if (!['state', 'takeOver', 'finish', 'start', 'open'].includes(String(cmd))) return { ok: false, msg: 'أمر غلط' };
   try {
+    if (cmd !== 'state') logLine('portal', 'التعليم من شاشة جوالي: بلّش ' + cmd + ' ' + JSON.stringify(arg ?? '').slice(0, 60));
     const r = await sahabWin.webContents.executeJavaScript(`(window.__portalLearn ? window.__portalLearn[${JSON.stringify(String(cmd))}](${JSON.stringify(arg ?? null)}) : null)`, true);
     if (cmd !== 'state') logLine('portal', 'التعليم من شاشة جوالي: ' + cmd + ' ← ' + JSON.stringify(r && (r.msg || r.ok)).slice(0, 200));
     return r || { ok: false, msg: 'سحاب لسا ما حمّل' };
@@ -227,7 +230,25 @@ ipcMain.handle('jd:autostart', (e, on) => {
 });
 ipcMain.handle('jd:state', () => ({ docked, onTop: win ? win.isAlwaysOnTop() : false, autostart: app.getLoginItemSettings().openAtLogin, version: app.getVersion() }));
 
+// (19/12 «لما اضغط على فتح موقع الشركه بسكر برنامج شاشة جوالي» وما انكتب إشي بالسجل): كل طيحة بتنسجّل.
+let runState = { clean: true, last: [] };
+const runFile = () => path.join(app.getPath('userData'), 'run.json');
+function saveRun() { try { fs.writeFileSync(runFile(), JSON.stringify(runState)); } catch (e) {} }
+function toPage(msg) {
+  const send = () => { try { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{report('crash', ${JSON.stringify(msg)})}catch(e){}`).catch(() => {}); } catch (e) {} };
+  setTimeout(send, 15000);
+}
+process.on('uncaughtException', (x) => { logLine('crash', 'خطأ بالبرنامج: ' + String(x && x.stack || x).slice(0, 400)); toPage('خطأ بالبرنامج: ' + String(x && x.message || x).slice(0, 300)); });
+app.on('child-process-gone', (e, d) => { const m = `جزء من البرنامج وقف: ${d.type} — ${d.reason} (رمز ${d.exitCode})`; logLine('crash', m); toPage(m); });
+app.on('render-process-gone', (e, wc, d) => { const m = `صفحة وقفت: ${String(wc && wc.getURL && wc.getURL() || '').slice(0, 80)} — ${d.reason}`; logLine('crash', m); toPage(m); });
+app.on('before-quit', () => { runState.clean = true; saveRun(); });
+app.on('will-quit', () => { runState.clean = true; saveRun(); });
 app.whenReady().then(async () => {
+  try {
+    const prev = JSON.parse(fs.readFileSync(runFile(), 'utf8'));
+    if (prev && prev.clean === false) toPage('البرنامج سكّر فجأة المرة الماضية — آخر إشي صار: ' + (prev.last || []).join(' | '));
+  } catch (e) {}
+  runState = { clean: false, last: [] }; saveRun();
   // إشعارات ويندوز (التحديث) بتحتاج هوية البرنامج
   try { if (process.platform === 'win32') app.setAppUserModelId('net.sahabpos.jawali'); } catch (e) {}
   setupSession();
