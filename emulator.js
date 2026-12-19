@@ -275,40 +275,48 @@ async function startOnce() {
   const t0 = Date.now();
   wantRunning = true;
   say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}، ${cores()} أنوية، الرسم: ${gpuMode() === 'host' ? 'كرت الشاشة' : 'تلقائي'})`);
-  // detached: المحاكي بيضل شغّال لو سكّرت شاشة جوالي أو تحدّثت (19/12).
-  // كلامه لملف (مش لأنبوب): لو البرنامج سكّر، المحاكي ما بينقطع عنه إشي.
-  const outFile = path.join(root(), 'emulator-out.log');
-  let fd = null; try { fd = fs.openSync(outFile, 'w'); } catch (e) {}
-  const me = spawn(emuExe(), args, { env: env(), windowsHide: false, detached: true, stdio: ['ignore', fd ?? 'ignore', fd ?? 'ignore'] });
-  try { me.unref(); } catch (e) {}
-  try { if (fd != null) fs.closeSync(fd); } catch (e) {}
+  // (19/12 «لما اسكر نافذة الاوامر بسكر المحاكي … حل المشاكل من جذورها») — المحاكي برنامج «أوامر»: لما ينفتح لحاله
+  // (detached) ويندوز بيعطيه نافذة أوامر، وسكّرتها بتطفيه. الجذر: بيتشغّل عن طريق ويندوز نفسه (Start-Process) بنافذة
+  // أوامر مخفية — ما في نافذة أوامر أصلاً، نافذة المحاكي (الشاشة) طبيعية، وما إله علاقة بسكرة شاشة جوالي أو تحديثها.
+  const outFile = path.join(root(), 'emulator-out.log'), errFile = path.join(root(), 'emulator-err.log');
+  const q = (x) => "'" + String(x).replace(/'/g, "''") + "'";
+  const ps = `$p = Start-Process -FilePath ${q(emuExe())} -ArgumentList ${args.map(q).join(',')} -WindowStyle Hidden -PassThru -RedirectStandardOutput ${q(outFile)} -RedirectStandardError ${q(errFile)}; $p.Id`;
+  const st = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], 60000);
+  const pid = Number((st.out.match(/(\d+)\s*$/) || [])[1]) || 0;
+  if (!st.ok || !pid) { say('error', 'المحاكي ما انفتح: ' + (st.err || st.out).replace(/\s+/g, ' ').slice(0, 300)); crashes.push(Date.now()); return false; }
+  log('emulator', `المحاكي انفتح (رقم العملية ${pid}) بدون نافذة أوامر`);
+  const me = { pid, external: true, kill() { execFile('taskkill', ['/F', '/T', '/PID', String(pid)], { windowsHide: true }, () => {}); } };
   proc = me;
   let tail = '';
-  const readTail = () => { try { const b = fs.readFileSync(outFile, 'utf8'); tail = b.slice(-3000); } catch (e) {} return tail; };
-  me.on('exit', (code) => {
-    readTail();
-    const quick = Date.now() - t0 < 60000;
-    log('emulator', `المحاكي طلع (رمز ${code}، بعد ${Math.round((Date.now() - t0) / 1000)} ث) — آخر كلامه: ` + tail.replace(/\s+/g, ' ').slice(-1200));
-    // طلع بأول دقيقة برمز 0 = مش إنت سكّرته (ما لحق يبيّن): فشل تشغيل، مش سكرة.
-    if (quick && code === 0 && wantRunning) {
-      if (proc === me) proc = null;
-      crashes.push(Date.now());
-      say('error', 'المحاكي سكّر لحاله أول ما بلّش' + (/running multiple|already running|in use|lock/i.test(tail) ? ' (في نسخة ثانية ماسكته)' : '') + ' — بيرجع يجرّب بعد دقيقة');
-      return;
-    }
-    if (proc === me) proc = null;
-    if (!wantRunning) { say('stopped', 'المحاكي انطفى'); return; }
-    if (code === 0) { wantRunning = false; say('stopped', 'نافذة المحاكي انسكّرت — المحاكي انطفى (شغّله من «🤖 المحاكي»)'); return; }
-    crashes.push(Date.now());
-    say('error', `المحاكي وقف بخطأ (رمز ${code})`);
-    log('emulator', 'آخر كلام المحاكي: ' + tail.replace(/\s+/g, ' ').slice(-1500));
-    if (gpuMode() === 'host' && Date.now() - t0 < 60000 && /gpu|opengl|vulkan|egl|gles|graphics|renderer/i.test(tail) && !/already running|in use|lock/i.test(tail)) {
-      const cc = readCfg(); cc.gpuFallback2 = true; writeCfg(cc); note('المحاكي: الرسم بكرت الشاشة ما زبط — المرة الجاية تلقائي: ' + tail.replace(/\s+/g, ' ').slice(-200));
-    }
-  });
+  const readTail = () => { let a = '', b2 = ''; try { a = fs.readFileSync(outFile, 'utf8'); } catch (e) {} try { b2 = fs.readFileSync(errFile, 'utf8'); } catch (e) {} tail = (a + '\n' + b2).slice(-3000); return tail; };
+  const alive = async () => { const r = await run('tasklist', ['/FI', `PID eq ${pid}`, '/NH'], 15000); return r.ok && new RegExp('\\b' + pid + '\\b').test(r.out); };
+  let shownChecked = false;
   for (let i = 0; i < 120; i++) {          // لحد 10 دقائق (إقلاع بعد طفية مفاجئة بيطوّل)
     await new Promise((r) => setTimeout(r, 5000));
     if (proc !== me) return false;
+    if (!(await alive())) {
+      readTail();
+      if (proc === me) proc = null;
+      const quick = Date.now() - t0 < 60000;
+      log('emulator', `المحاكي طلع (بعد ${Math.round((Date.now() - t0) / 1000)} ث) — آخر كلامه: ` + tail.replace(/\s+/g, ' ').slice(-1200));
+      if (!wantRunning) { say('stopped', 'المحاكي انطفى'); return false; }
+      if (quick) {
+        crashes.push(Date.now());
+        say('error', 'المحاكي سكّر لحاله أول ما بلّش' + (/running multiple|already running|in use|lock/i.test(tail) ? ' (في نسخة ثانية ماسكته)' : '') + ' — بيرجع يجرّب بعد دقيقة');
+        if (gpuMode() === 'host' && /gpu|opengl|vulkan|egl|gles|graphics|renderer/i.test(tail) && !/already running|in use|lock/i.test(tail)) {
+          const cc = readCfg(); cc.gpuFallback2 = true; writeCfg(cc); note('المحاكي: الرسم بكرت الشاشة ما زبط — المرة الجاية تلقائي');
+        }
+      } else { wantRunning = false; say('stopped', 'نافذة المحاكي انسكّرت وهو عم يقلع — المحاكي انطفى'); }
+      return false;
+    }
+    if (!shownChecked && i >= 3) {
+      // نافذة المحاكي لازم تكون ظاهرة: بنفحص ونكتب النتيجة (MainWindowHandle = نافذة ظاهرة).
+      shownChecked = true;
+      const w = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-Process | Where-Object { $_.ProcessName -like 'qemu-system*' -or $_.ProcessName -eq 'emulator' } | ForEach-Object { $_.ProcessName + ':' + [int]($_.MainWindowHandle -ne 0) + ':' + $_.MainWindowTitle }"], 20000);
+      const lines = (w.out || '').trim().replace(/\s*\n\s*/g, ' | ');
+      log('emulator', 'نوافذ المحاكي: ' + (lines || 'ما لقيت إشي'));
+      if (w.ok && !/:1:/.test(w.out || '')) note('المحاكي: ما لقيت نافذته ظاهرة بعد 15 ثانية — (' + (lines || 'لا شيء') + ')');
+    }
     if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(readTail()); return true; }
     if (i === 60) note('المحاكي: صارله 5 دقائق عم يقلع — بستنى لحد 10 (ما بسكّره)');
   }
@@ -346,7 +354,7 @@ async function stop() {
   if (!proc && !(await present())) return true;
   note('المحاكي: بطفيه (بطلبك)');
   await adb(['emu', 'kill'], 30000);          // بيحفظ لقطة للفتح السريع
-  for (let i = 0; i < 30 && (proc && !proc.adopted || await present()); i++) await new Promise((r) => setTimeout(r, 1000));
+  for (let i = 0; i < 30 && (await present()); i++) await new Promise((r) => setTimeout(r, 1000));
   if (proc && !proc.adopted) { try { proc.kill(); } catch (e) {} }
   proc = null;
   return true;
@@ -443,7 +451,7 @@ function setup(logFn, noteFn) {
       if (recent.length >= 3) { if (!gaveUpSaid) { gaveUpSaid = true; say('error', 'المحاكي وقف بخطأ 3 مرات بساعة — ما رح أعيد تشغيله لحاله. شغّله من «🤖 المحاكي» وابعت السجل'); } return; }
       gaveUpSaid = false; start(); return;
     }
-    if (proc.adopted && !(await present())) { proc = null; wantRunning = false; say('stopped', 'المحاكي انطفى (انسكّرت نافذته)'); return; }
+    if ((proc.adopted || proc.external) && !(await present())) { proc = null; wantRunning = false; say('stopped', 'المحاكي انطفى (انسكّرت نافذته)'); return; }
     if (Date.now() - lastBootOkAt < 60000) return;
     if (await booted()) lastBootOkAt = Date.now();
     else if (Date.now() - lastBootOkAt > 10 * 60000 && lastBootOkAt) { say('error', 'المحاكي ما بيرد من 10 دقائق — إعادة تشغيل'); await stop(); wantRunning = true; start(); }
