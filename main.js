@@ -1,6 +1,6 @@
 // «شاشة جوالي» لويندوز — نافذة خفيفة تفتح صفحة البرنامج من الموقع (فتصل كل التحديثات مباشرة)
 // وتضيف ما لا يقدر عليه المتصفح: أي مقاس، تثبيت حقيقي على طرف الشاشة، فوق كل البرامج، التشغيل مع ويندوز.
-const { app, BrowserWindow, session, ipcMain, screen, shell, Menu } = require('electron');
+const { app, BrowserWindow, session, ipcMain, screen, shell, Menu, Notification } = require('electron');
 const net = require('net');
 const appbar = require('./appbar');
 const portal = require('./portal');
@@ -228,6 +228,8 @@ ipcMain.handle('jd:autostart', (e, on) => {
 ipcMain.handle('jd:state', () => ({ docked, onTop: win ? win.isAlwaysOnTop() : false, autostart: app.getLoginItemSettings().openAtLogin, version: app.getVersion() }));
 
 app.whenReady().then(async () => {
+  // إشعارات ويندوز (التحديث) بتحتاج هوية البرنامج
+  try { if (process.platform === 'win32') app.setAppUserModelId('net.sahabpos.jawali'); } catch (e) {}
   setupSession();
   portal.setup(logLine, () => win);
   router.setup(logLine);
@@ -278,13 +280,37 @@ app.whenReady().then(async () => {
     let lastPct = -1, fails = 0, readyVersion = '';
     autoUpdater.on('checking-for-update', () => upd('فحص تحديث البرنامج…', false));
     autoUpdater.on('update-not-available', (i) => { fails = 0; upd('لا تحديث — البرنامج على آخر نسخة v' + app.getVersion() + (i && i.version ? ` (المنشورة v${i.version})` : ''), false); });
-    autoUpdater.on('update-available', (i) => upd(`⬇️ في نسخة جديدة v${i && i.version} — عم تتحمّل…`, true));
+    // (19/12) «يعطيني إشعار أو يظهر نسبة التقدم»: إشعار ويندوز أول التنزيل وآخره، والنسبة بالشريط فوق وعلى أيقونة البرنامج بشريط المهام.
+    let dlVersion = '', lastShown = 0;
+    const notify = (title, body) => {
+      try {
+        if (!Notification.isSupported()) return;
+        const n = new Notification({ title, body, icon: path.join(__dirname, 'build/icon.png') });
+        n.on('click', () => { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+        n.show();
+      } catch (e) { logLine('update', 'إشعار ويندوز ما طلع: ' + (e && e.message || e)); }
+    };
+    const toPage = (js) => { if (win && !win.isDestroyed() && !win.webContents.isLoading()) win.webContents.executeJavaScript(`try{${js}}catch(e){}`).catch(() => {}); };
+    const taskbar = (v) => { try { if (win && !win.isDestroyed()) win.setProgressBar(v); } catch (e) {} };
+    autoUpdater.on('update-available', (i) => {
+      dlVersion = (i && i.version) || '';
+      upd(`⬇️ في نسخة جديدة v${dlVersion} — عم تتحمّل…`, true);
+      notify('شاشة جوالي — تحديث', `⬇️ نسخة جديدة v${dlVersion} عم تتنزّل. خلّي البرنامج مفتوح.`);
+      toPage(`window.__exeUpdateProgress&&window.__exeUpdateProgress(${JSON.stringify({ v: dlVersion, pct: 0 })})`);
+      taskbar(0.01);
+    });
     autoUpdater.on('download-progress', (p) => {
       const pct = Math.floor((p && p.percent) || 0);
-      if (pct >= lastPct + 25 || pct === 100) { lastPct = pct; upd(`تحميل التحديث ${pct}%`, false); }
+      if (pct >= lastPct + 10 || pct === 100) { lastPct = pct; upd(`تحميل التحديث ${pct}%`, false); }
+      taskbar(Math.max(0.01, ((p && p.percent) || 0) / 100));
+      if (Date.now() - lastShown < 1000 && pct < 100) return;          // الشريط مرة بالثانية بالكتير
+      lastShown = Date.now();
+      toPage(`window.__exeUpdateProgress&&window.__exeUpdateProgress(${JSON.stringify({ v: dlVersion, pct, got: (p && p.transferred) || 0, total: (p && p.total) || 0, bps: (p && p.bytesPerSecond) || 0 })})`);
     });
     autoUpdater.on('update-downloaded', (i) => {
       fails = 0; readyVersion = (i && i.version) || '?';
+      taskbar(-1);
+      notify('شاشة جوالي — التحديث جاهز', `✅ النسخة v${readyVersion} تنزّلت. افتح البرنامج واضغط «أعد التشغيل للتحديث».`);
       upd(`✅ التحديث v${readyVersion} جاهز — اضغط «أعد التشغيل للتحديث» فوق، أو بيتثبّت لما تسكّر البرنامج`, true);
       // (18/12: 1.0.8 ما وصل ساعة كاملة) شريط بالنافذة بزر تحديث فوري بدل ما يستنى إغلاق البرنامج
       if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{window.__exeUpdateReady&&window.__exeUpdateReady(${JSON.stringify(readyVersion)})}catch(e){}`).catch(() => {});
@@ -298,6 +324,8 @@ app.whenReady().then(async () => {
     });
     autoUpdater.on('error', (e) => {
       fails++;
+      try { if (win && !win.isDestroyed()) win.setProgressBar(-1); } catch (x) {}
+      try { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{window.__exeUpdateProgress&&window.__exeUpdateProgress({fail:true})}catch(e){}`).catch(() => {}); } catch (x) {}
       upd(`❌ تحديث البرنامج فشل (${fails}): ${(e && e.message || String(e)).slice(0, 300)}`, fails >= 3);
       if (fails === 3) upd('نزّل النسخة الجديدة يدويًا وثبّتها فوق القديمة: ' + MANUAL_URL, true);
     });
