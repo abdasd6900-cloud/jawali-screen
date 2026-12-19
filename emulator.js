@@ -312,9 +312,24 @@ function setup(logFn, noteFn) {
   ipcMain.handle('emu:mode', async (e, mode) => {
     if (!guard(e) || !MODES[mode]) return false;
     const c = readCfg(); c.mode = mode; writeCfg(c);
-    say('mode', mode === 'tablet' ? 'وضع آيباد (1280×800)' : 'وضع جوال (720×1280)');
+    say('mode', mode === 'tablet' ? `وضع آيباد (${MODES.tablet.w}×${MODES.tablet.h})` : `وضع جوال (${MODES.phone.w}×${MODES.phone.h})`);
     if (proc) { await stop(); return start(false); }
     return true;
+  });
+  // (19/12) العرض جوّا شاشة جوالي: جسر ADB محلي (127.0.0.1) — الصفحة بتتصل فيه متل الجوال، وهو بيوصل للمحاكي عبر adb.
+  let bridge = null;
+  const ensureUp = async () => {
+    if (!fs.existsSync(emuExe())) return false;
+    await run(adbExe(), ['start-server'], 30000);
+    if (proc && await booted()) return true;
+    if (!proc) { log('emulator', 'عرض المحاكي طلب تشغيله — بيقلع (مخفي)'); return start(false); }
+    for (let i = 0; i < 60; i++) { if (await booted()) return true; await new Promise((r) => setTimeout(r, 2000)); }
+    return false;
+  };
+  ipcMain.handle('emu:bridge', async (e) => {
+    if (!guard(e)) return { port: 0 };
+    if (!bridge) bridge = await require('./adbbridge').start({ log: (m) => log('emulator', m), serial: SERIAL, ensure: ensureUp });
+    return { port: bridge.port };
   });
   ipcMain.handle('emu:autostart', (e, on) => { if (!guard(e)) return false; const c = readCfg(); c.autoStart = !!on; writeCfg(c); return true; });
   ipcMain.handle('emu:apk', async (e, urls, sha256, size) => (guard(e) ? installApk(urls, sha256, size) : { ok: false }));
