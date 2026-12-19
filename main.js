@@ -232,6 +232,8 @@ app.whenReady().then(async () => {
   try { if (process.platform === 'win32') app.setAppUserModelId('net.sahabpos.jawali'); } catch (e) {}
   setupSession();
   portal.setup(logLine, () => win);
+  // (19/12) واتساب ويب على الحاسوب
+  try { require('./whatsapp').setup({ logFn: logLine, sahabFn: () => sahabWin, portalMod: portal }); } catch (e) { logLine('whatsapp', 'واتساب ويب ما اشتغل: ' + (e && e.message || e)); }
   router.setup(logLine);
   emulator.setup(logLine, (msg) => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`try{report('emulator', ${JSON.stringify(msg)})}catch(e){}`).catch(() => {}); });
   // (18/12، 20:48–21:46: بعد ما رجع النت ضل المحرك واقف لحد ما انفتح البرنامج من جديد)

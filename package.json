@@ -22,6 +22,8 @@
       "router.js",
       "emulator.js",
       "adbbridge.js",
+      "whatsapp.js",
+      "preload-wa.js",
       "appbar.js",
       "package.json",
       "build/icon.png",
