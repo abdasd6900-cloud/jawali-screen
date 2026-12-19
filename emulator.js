@@ -284,7 +284,7 @@ async function startOnce() {
   const st = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], 60000);
   const pid = Number((st.out.match(/(\d+)\s*$/) || [])[1]) || 0;
   if (!st.ok || !pid) { say('error', 'المحاكي ما انفتح: ' + (st.err || st.out).replace(/\s+/g, ' ').slice(0, 300)); crashes.push(Date.now()); return false; }
-  log('emulator', `المحاكي انفتح (رقم العملية ${pid}) بدون نافذة أوامر`);
+  note(`المحاكي: انفتح (رقم العملية ${pid}) بدون نافذة أوامر`);
   const me = { pid, external: true, kill() { execFile('taskkill', ['/F', '/T', '/PID', String(pid)], { windowsHide: true }, () => {}); } };
   proc = me;
   let tail = '';
@@ -298,7 +298,7 @@ async function startOnce() {
       readTail();
       if (proc === me) proc = null;
       const quick = Date.now() - t0 < 60000;
-      log('emulator', `المحاكي طلع (بعد ${Math.round((Date.now() - t0) / 1000)} ث) — آخر كلامه: ` + tail.replace(/\s+/g, ' ').slice(-1200));
+      note(`المحاكي: طلع (بعد ${Math.round((Date.now() - t0) / 1000)} ث) — آخر كلامه: ` + tail.replace(/\s+/g, ' ').slice(-1200));
       if (!wantRunning) { say('stopped', 'المحاكي انطفى'); return false; }
       if (quick) {
         crashes.push(Date.now());
@@ -314,7 +314,7 @@ async function startOnce() {
       shownChecked = true;
       const w = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-Process | Where-Object { $_.ProcessName -like 'qemu-system*' -or $_.ProcessName -eq 'emulator' } | ForEach-Object { $_.ProcessName + ':' + [int]($_.MainWindowHandle -ne 0) + ':' + $_.MainWindowTitle }"], 20000);
       const lines = (w.out || '').trim().replace(/\s*\n\s*/g, ' | ');
-      log('emulator', 'نوافذ المحاكي: ' + (lines || 'ما لقيت إشي'));
+      note('المحاكي: نوافذه — ' + (lines || 'ما لقيت إشي') + ' (1 = ظاهرة)');
       if (w.ok && !/:1:/.test(w.out || '')) note('المحاكي: ما لقيت نافذته ظاهرة بعد 15 ثانية — (' + (lines || 'لا شيء') + ')');
     }
     if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(readTail()); return true; }
@@ -327,14 +327,31 @@ async function startOnce() {
 /** (19/12) سجل السرعة: نوع الرسم اللي اختاره المحاكي، وحِمل أندرويد بعد دقيقتين — عشان نعرف السبب من الأرقام. */
 function perfLater(tail) {
   const gpu = (String(tail).match(/(?:GPU emulation|graphics backend|Graphics Adapter|renderer)[^\n]{0,120}/i) || [''])[0].trim();
-  setTimeout(async () => {
+  // (19/12 «نفس تعليقة الواتس صارت ثاني» — الساعة 12:36 الحِمل كان 31.7 على 4 أنوية): مين اللي ماكل المعالج؟
+  // كل 3 دقائق لنص ساعة: الحِمل، ولما يكون عالي (فوق ضعف الأنوية) أكثر 6 برامج أكلاً — بالسجل، عشان نصلّح السبب مش العَرَض.
+  let n = 0, saidCalm = false;
+  const check = async () => {
     if (!proc) return;
+    n++;
     const la = await adb(['shell', 'cat', '/proc/loadavg'], 15000);
     const mem = await adb(['shell', 'grep', '-E', 'MemAvailable', '/proc/meminfo'], 15000);
+    const l1 = la.ok ? Number(la.out.trim().split(/\s+/)[0]) : NaN;
     const load = la.ok ? la.out.trim().split(/\s+/).slice(0, 3).join(' / ') : '?';
     const avail = mem.ok ? Math.round(Number((mem.out.match(/(\d+)/) || [0, 0])[1]) / 1024) + ' م.ب' : '?';
-    note(`المحاكي: سرعة — حِمل أندرويد ${load} (على ${cores()} أنوية؛ فوق ${cores()} = مزحوم)، ذاكرة فاضية ${avail}${gpu ? '، ' + gpu.slice(0, 100) : ''}`);
-  }, 120000);
+    const high = Number.isFinite(l1) && l1 > cores() * 2;
+    let topTxt = '';
+    if (high) {
+      const t = await adb(['shell', 'top', '-b', '-n', '1', '-m', '8', '-o', '%CPU,RES,NAME'], 20000);
+      if (t.ok) topTxt = t.out.split('\n').map((x) => x.trim()).filter((x) => /^\d/.test(x)).slice(0, 6).map((x) => x.replace(/\s+/g, ' ')).join(' | ');
+      else topTxt = 'ما قدرت أقرا البرامج: ' + (t.err || '').slice(0, 120);
+    }
+    if (n === 1 || high || !saidCalm) {
+      note(`المحاكي: سرعة — حِمل أندرويد ${load} (على ${cores()} أنوية؛ فوق ${cores()} = مزحوم)، ذاكرة فاضية ${avail}${n === 1 && gpu ? '، ' + gpu.slice(0, 100) : ''}${high ? ' — الأكثر أكلاً (معالج٪، ذاكرة، اسم): ' + topTxt : ''}`);
+      if (!high && n > 1) saidCalm = true;
+    }
+    if (n < 10) setTimeout(check, 180000);
+  };
+  setTimeout(check, 120000);
 }
 
 /** (19/12) أخف على الحاسوب والبطارية: بلا حركات (أنيميشن) جوّا أندرويد. كل خطوة ونتيجتها بالسجل. */
