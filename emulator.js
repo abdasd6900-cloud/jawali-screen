@@ -260,7 +260,7 @@ async function startOnce() {
     note('المحاكي: لقيته شغّال من قبل — بكمّل عليه بدون إعادة تشغيل');
     for (let i = 0; i < 120; i++) {            // لحد 10 دقائق إذا كان عم يقلع
       if (proc !== me) return false;
-      if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي شغّال ✅${i ? ` (خلص إقلاعه بـ${Math.round((Date.now() - t1) / 1000)} ثانية)` : ''}`); return true; }
+      if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي شغّال ✅${i ? ` (خلص إقلاعه بـ${Math.round((Date.now() - t1) / 1000)} ثانية)` : ''}`); perfLater(''); return true; }
       if (!(await present())) { proc = null; say('stopped', 'المحاكي انطفى وهو عم يقلع'); return false; }
       await new Promise((r) => setTimeout(r, 5000));
     }
@@ -340,13 +340,18 @@ function perfLater(tail) {
     const avail = mem.ok ? Math.round(Number((mem.out.match(/(\d+)/) || [0, 0])[1]) / 1024) + ' م.ب' : '?';
     const high = Number.isFinite(l1) && l1 > cores() * 2;
     let topTxt = '';
+    let hostTxt = '';
     if (high) {
+      // الحاسوب نفسه: عدد أنويته وكم مشغول — إذا الحاسوب مخنوق، أندرويد بيبيّن مخنوق وهو مش السبب.
+      const hc = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors; (Get-CimInstance Win32_ComputerSystem).NumberOfProcessors; Get-Process | Sort-Object CPU -Descending | Select-Object -First 4 | ForEach-Object { $_.ProcessName }"], 25000);
+      const hl = (hc.out || '').trim().split(/\s*\n\s*/);
+      hostTxt = hc.ok ? `؛ الحاسوب: مشغول ${hl[0] || '?'}٪، أنويته ${hl[1] || '?'}، أكثر برامجه: ${hl.slice(3).join('، ')}` : '؛ الحاسوب: ما قدرت أقرا حِمله';
       const t = await adb(['shell', 'top', '-b', '-n', '1', '-m', '8', '-o', '%CPU,RES,NAME'], 20000);
       if (t.ok) topTxt = t.out.split('\n').map((x) => x.trim()).filter((x) => /^\d/.test(x)).slice(0, 6).map((x) => x.replace(/\s+/g, ' ')).join(' | ');
       else topTxt = 'ما قدرت أقرا البرامج: ' + (t.err || '').slice(0, 120);
     }
     if (n === 1 || high || !saidCalm) {
-      note(`المحاكي: سرعة — حِمل أندرويد ${load} (على ${cores()} أنوية؛ فوق ${cores()} = مزحوم)، ذاكرة فاضية ${avail}${n === 1 && gpu ? '، ' + gpu.slice(0, 100) : ''}${high ? ' — الأكثر أكلاً (معالج٪، ذاكرة، اسم): ' + topTxt : ''}`);
+      note(`المحاكي: سرعة — حِمل أندرويد ${load} (على ${cores()} أنوية؛ فوق ${cores()} = مزحوم)، ذاكرة فاضية ${avail}${n === 1 && gpu ? '، ' + gpu.slice(0, 100) : ''}${high ? ' — الأكثر أكلاً بأندرويد (معالج٪، ذاكرة، اسم): ' + topTxt + hostTxt : ''}`);
       if (!high && n > 1) saidCalm = true;
     }
     if (n < 10) setTimeout(check, 180000);
