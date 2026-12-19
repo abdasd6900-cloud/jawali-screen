@@ -177,16 +177,22 @@ function removeOld() {
   if (gone.length) log('emulator', 'انحذفت النسخة القديمة بلا Play: ' + gone.join('، '));
 }
 
+// (19/12) «لما كان المحاكي برّا كان كويس، هلا جوّا بيعلق»: بدون نافذة (-no-window) الرسم بيصير على المعالج.
+// فالمخفي صار نافذة مخفية (-qt-hide-window) والرسم على كرت الشاشة (host) — متل لما كان برّا. لو كرت الشاشة ما زبط
+// (المحاكي سكّر بأول دقيقة) بيرجع لحاله لـ«auto» وبيتسجّل. و4 أنوية، إلا بـ«الوضع الموفّر» (2).
+const cores = () => (readCfg().saver ? 2 : 4);
+const gpuMode = () => (readCfg().gpuFallback ? 'auto' : 'host');
+
 function makeAvd(mode) {
   const m = MODES[mode] || MODES.phone;
   const dir = path.join(avdHome(), AVD + '.avd');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(avdHome(), AVD + '.ini'), `avd.ini.encoding=UTF-8\npath=${dir}\npath.rel=avd\\${AVD}.avd\ntarget=android-${API}\n`);
   const cfg = {
-    'AvdId': AVD, 'avd.ini.displayname': 'Sahab', 'abi.type': 'x86_64', 'hw.cpu.arch': 'x86_64', 'hw.cpu.ncore': '2',
+    'AvdId': AVD, 'avd.ini.displayname': 'Sahab', 'abi.type': 'x86_64', 'hw.cpu.arch': 'x86_64', 'hw.cpu.ncore': String(cores()),
     'hw.ramSize': '2048', 'vm.heapSize': '256', 'hw.lcd.width': String(m.w), 'hw.lcd.height': String(m.h), 'hw.lcd.density': String(m.dpi),
     'image.sysdir.1': `system-images\\android-${API}\\${TAG}\\x86_64\\`, 'tag.id': TAG, 'tag.display': 'Google Play',
-    'disk.dataPartition.size': '6G', 'hw.keyboard': 'yes', 'hw.gpu.enabled': 'yes', 'hw.gpu.mode': 'auto', 'hw.audioInput': 'no', 'hw.audioOutput': 'no',
+    'disk.dataPartition.size': '6G', 'hw.keyboard': 'yes', 'hw.gpu.enabled': 'yes', 'hw.gpu.mode': gpuMode(), 'hw.audioInput': 'no', 'hw.audioOutput': 'no',
     'hw.camera.back': 'none', 'hw.camera.front': 'none', 'hw.sensors.orientation': 'no', 'hw.accelerometer': 'no', 'hw.gyroscope': 'no',
     'hw.gps': 'no', 'hw.sensors.proximity': 'no', 'hw.sensors.light': 'no', 'hw.sensors.pressure': 'no', 'hw.sensors.humidity': 'no',
     'hw.sensors.magnetic_field': 'no', 'hw.sensors.temperature': 'no', 'hw.battery': 'yes', 'showDeviceFrame': 'no', 'PlayStore.enabled': 'true',
@@ -215,17 +221,19 @@ async function start(visible) {
   if (proc) return true;
   makeAvd(c.mode || 'phone');
   const m = MODES[c.mode] || MODES.phone;
-  const args = ['-avd', AVD, '-no-boot-anim', '-no-audio', '-memory', '2048', '-cores', '2', '-skin', `${m.w}x${m.h}`, '-port', '5554'];
-  // مخفي = بدون نافذة أصلاً (-no-window): ما في رسم للشاشة على الحاسوب، أخف بكتير من نافذة مخفية.
-  if (!visible) args.push('-no-window');
+  const args = ['-avd', AVD, '-no-boot-anim', '-no-audio', '-memory', '2048', '-cores', String(cores()), '-gpu', gpuMode(), '-skin', `${m.w}x${m.h}`, '-port', '5554'];
+  if (!visible) args.push('-qt-hide-window');
+  const t0 = Date.now();
   wantRunning = true;
-  say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}${visible ? '، ظاهر' : '، مخفي'})`);
+  say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}${visible ? '، ظاهر' : '، مخفي'}، ${cores()} أنوية، الرسم: ${gpuMode() === 'host' ? 'كرت الشاشة' : 'تلقائي'})`);
   proc = spawn(emuExe(), args, { env: env(), windowsHide: !visible, detached: false });
   let tail = '';
   const keep = (d) => { tail = (tail + String(d)).slice(-3000); };
   proc.stdout.on('data', keep); proc.stderr.on('data', keep);
   proc.on('exit', (code) => {
     proc = null;
+    // كرت الشاشة ما زبط: سكّر بأول دقيقة وهو على «host» → المرة الجاية «auto»
+    if (wantRunning && gpuMode() === 'host' && Date.now() - t0 < 60000) { const cc = readCfg(); cc.gpuFallback = true; writeCfg(cc); note('المحاكي: الرسم بكرت الشاشة ما زبط — رجعت للتلقائي'); }
     say(wantRunning ? 'error' : 'stopped', wantRunning ? `المحاكي سكّر لحاله (رمز ${code}) — بيرجع يشتغل بعد دقيقة` : 'المحاكي انطفى');
     if (wantRunning) log('emulator', 'آخر كلام المحاكي: ' + tail.replace(/\s+/g, ' ').slice(-1500));
   });
@@ -233,10 +241,23 @@ async function start(visible) {
   for (let i = 0; i < 60; i++) {           // لحد 5 دقائق أول مرة (الإقلاع من الصفر)
     await new Promise((r) => setTimeout(r, 5000));
     if (!proc) return false;
-    if (await booted()) { lastBootOkAt = Date.now(); say('running', 'المحاكي اشتغل ✅'); await lighten(); return true; }
+    if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(tail); return true; }
   }
   say('error', 'المحاكي ما خلّص الإقلاع خلال 5 دقائق');
   return false;
+}
+
+/** (19/12) سجل السرعة: نوع الرسم اللي اختاره المحاكي، وحِمل أندرويد بعد دقيقتين — عشان نعرف السبب من الأرقام. */
+function perfLater(tail) {
+  const gpu = (String(tail).match(/(?:GPU emulation|graphics backend|Graphics Adapter|renderer)[^\n]{0,120}/i) || [''])[0].trim();
+  setTimeout(async () => {
+    if (!proc) return;
+    const la = await adb(['shell', 'cat', '/proc/loadavg'], 15000);
+    const mem = await adb(['shell', 'grep', '-E', 'MemAvailable', '/proc/meminfo'], 15000);
+    const load = la.ok ? la.out.trim().split(/\s+/).slice(0, 3).join(' / ') : '?';
+    const avail = mem.ok ? Math.round(Number((mem.out.match(/(\d+)/) || [0, 0])[1]) / 1024) + ' م.ب' : '?';
+    note(`المحاكي: سرعة — حِمل أندرويد ${load} (على ${cores()} أنوية؛ فوق ${cores()} = مزحوم)، ذاكرة فاضية ${avail}${gpu ? '، ' + gpu.slice(0, 100) : ''}`);
+  }, 120000);
 }
 
 /** (19/12) أخف على الحاسوب والبطارية: بلا حركات (أنيميشن) جوّا أندرويد. كل خطوة ونتيجتها بالسجل. */
@@ -297,7 +318,7 @@ function setup(logFn, noteFn) {
   ipcMain.handle('emu:status', async (e) => {
     if (!guard(e)) return null;
     const c = readCfg();
-    return { ...state, installed: fs.existsSync(emuExe()) && fs.existsSync(path.join(imgDir(), 'system.img')), running: !!proc, booted: proc ? await booted() : false,
+    return { ...state, saver: !!c.saver, installed: fs.existsSync(emuExe()) && fs.existsSync(path.join(imgDir(), 'system.img')), running: !!proc, booted: proc ? await booted() : false,
       mode: c.mode || 'phone', licenseAccepted: !!c.licenseAccepted, autoStart: c.autoStart !== false, apkSha: c.apkSha || '' };
   });
   ipcMain.handle('emu:accept', (e) => { if (!guard(e)) return false; const c = readCfg(); c.licenseAccepted = true; c.acceptedAt = new Date().toISOString(); writeCfg(c); log('emulator', 'صاحب المحل وافق على رخصة أدوات أندرويد من جوجل'); return true; });
@@ -330,6 +351,13 @@ function setup(logFn, noteFn) {
     if (!guard(e)) return { port: 0 };
     if (!bridge) bridge = await require('./adbbridge').start({ log: (m) => log('emulator', m), serial: SERIAL, ensure: ensureUp });
     return { port: bridge.port };
+  });
+  ipcMain.handle('emu:saver', async (e, on) => {
+    if (!guard(e)) return false;
+    const c = readCfg(); c.saver = !!on; writeCfg(c);
+    note(`المحاكي: ${on ? 'الوضع الموفّر (نواتين — أبطأ وأخف على البطارية)' : 'الوضع العادي (4 أنوية)'}${proc ? ' — بيعيد التشغيل' : ''}`);
+    if (proc) { await stop(); return start(false); }
+    return true;
   });
   ipcMain.handle('emu:autostart', (e, on) => { if (!guard(e)) return false; const c = readCfg(); c.autoStart = !!on; writeCfg(c); return true; });
   ipcMain.handle('emu:apk', async (e, urls, sha256, size) => (guard(e) ? installApk(urls, sha256, size) : { ok: false }));
