@@ -21,7 +21,6 @@
       "portal.js",
       "router.js",
       "emulator.js",
-      "adbbridge.js",
       "whatsapp.js",
       "preload-wa.js",
       "appbar.js",

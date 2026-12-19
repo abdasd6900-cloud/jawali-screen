@@ -15,11 +15,9 @@ const crypto = require('crypto');
 const ORIGIN = 'https://sahabpos.net';
 const REPO = 'https://dl.google.com/android/repository/';
 const TAG = 'google_apis_playstore';             // (19/12) نسخة فيها متجر Play
-const OLD_TAG = 'google_apis';                   // النسخة الأولى (بلا Play) — بتنحذف بعد ما تجهز الجديدة
 const IMG_REPO = REPO + 'sys-img/' + TAG + '/';
 const API = 34;
 const AVD = 'sahab_play';
-const OLD_AVD = 'sahab';
 const SERIAL = 'emulator-5554';
 // (19/12 «أخف على البطارية»): شاشة أصغر = رسم أقل. بيكفي للواتساب وسحاب.
 const MODES = { phone: { w: 540, h: 960, dpi: 240 }, tablet: { w: 1024, h: 640, dpi: 160 } };
@@ -38,7 +36,6 @@ const cfgFile = () => path.join(root(), 'sahab-emulator.json');
 const emuExe = () => path.join(sdk(), 'emulator', 'emulator.exe');
 const adbExe = () => path.join(sdk(), 'platform-tools', 'adb.exe');
 const imgDir = () => path.join(sdk(), 'system-images', 'android-' + API, TAG, 'x86_64');
-const oldImgDir = () => path.join(sdk(), 'system-images', 'android-' + API, OLD_TAG);
 
 function readCfg() { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf8')); } catch (e) { return {}; } }
 function writeCfg(c) { fs.mkdirSync(root(), { recursive: true }); fs.writeFileSync(cfgFile(), JSON.stringify(c, null, 1)); }
@@ -163,18 +160,7 @@ async function install() {
     try { fs.unlinkSync(zip); } catch (e) {}
   }
   makeAvd(c.mode || 'phone');
-  removeOld();
   say('ready', 'المحاكي جاهز (فيه متجر Play)', 100);
-}
-
-/** (19/12) النسخة الأولى بلا Play: نظامها وجهازها بينحذفوا (مساحة)، وبالسجل شو انحذف. */
-function removeOld() {
-  const gone = [];
-  for (const p of [oldImgDir(), path.join(avdHome(), OLD_AVD + '.avd'), path.join(avdHome(), OLD_AVD + '.ini')]) {
-    try { if (fs.existsSync(p)) { fs.rmSync(p, { recursive: true, force: true }); gone.push(path.basename(p)); } }
-    catch (e) { log('emulator', `ما قدرت أحذف ${p}: ${e.message}`); }
-  }
-  if (gone.length) log('emulator', 'انحذفت النسخة القديمة بلا Play: ' + gone.join('، '));
 }
 
 // (19/12) «لما كان المحاكي برّا كان كويس، هلا جوّا بيعلق»: بدون نافذة (-no-window) الرسم بيصير على المعالج.
@@ -216,103 +202,58 @@ async function booted() {
   return r.ok && r.out.trim() === '1';
 }
 
+/*
+ * (19/12، بعد «المشاكل الكثيرة والحل الجزئي»): التشغيل بأبسط شكل وطريق واحد.
+ *  - نافذة المحاكي العادية (كرت الشاشة، سريعة). بتصغّرها متل أي برنامج. ما في إخفاء ولا إظهار ولا عرض جوّا البرنامج.
+ *  - تشغيل واحد بأي وقت؛ نسخة قديمة شغّالة بتنسكّر قبل.
+ *  - سكّرت نافذته بـ✕ = انطفى (ما برجع يشغّله لحاله). وقف بخطأ = برجع يشغّله، لحد 3 مرات بالساعة.
+ */
 let starting = null;
-/** (19/12: 3 copies started together at 09:09 — «exit 1», load 23) one start at a time. */
-function start(visible) {
-  if (starting) { if (visible) wantVisible = true; return starting; }
-  starting = startOnce(visible).finally(() => { starting = null; });
+const crashes = [];
+function start() {
+  if (proc) return Promise.resolve(true);
+  if (starting) return starting;
+  starting = startOnce().finally(() => { starting = null; });
   return starting;
 }
-async function startOnce(visible) {
+async function startOnce() {
   const c = readCfg();
   if (!fs.existsSync(emuExe()) || !fs.existsSync(path.join(imgDir(), 'system.img'))) { say('error', 'المحاكي مش منزّل بعد'); return false; }
-  if (proc) return true;
-  // a copy still up from before (its window closed, or the program restarted): stopped cleanly first
-  if (await booted()) { note('المحاكي: لقيت نسخة شغّالة من قبل — بسكّرها وبشغّل من جديد'); await adb(['emu', 'kill'], 30000); for (let i = 0; i < 20 && (await booted()); i++) await new Promise((r) => setTimeout(r, 1000)); }
+  await run(adbExe(), ['start-server'], 30000);
+  if (await booted()) {
+    note('المحاكي: لقيت نسخة شغّالة من قبل — بسكّرها وبشغّل من جديد');
+    await adb(['emu', 'kill'], 30000);
+    for (let i = 0; i < 20 && (await booted()); i++) await new Promise((r) => setTimeout(r, 1000));
+  }
   makeAvd(c.mode || 'phone');
   const m = MODES[c.mode] || MODES.phone;
   const args = ['-avd', AVD, '-no-boot-anim', '-no-audio', '-memory', '2048', '-cores', String(cores()), '-gpu', gpuMode(), '-skin', `${m.w}x${m.h}`, '-port', '5554'];
-  // (19/12) «لما كان برّا كان أفضل»: العرض جوّا شاشة جوالي وصل 0.4 صورة/ث (ترميز الفيديو جوّا المحاكي تقيل).
-  // فالمحاكي إله نافذته (سريعة، بكرت الشاشة)، والإظهار والإخفاء فوري بدون إعادة تشغيل (winShow).
-  wantVisible = !!visible;
   const t0 = Date.now();
   wantRunning = true;
-  say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}${visible ? '، ظاهر' : '، مخفي'}، ${cores()} أنوية، الرسم: ${gpuMode() === 'host' ? 'كرت الشاشة' : 'تلقائي'})`);
-  proc = spawn(emuExe(), args, { env: env(), windowsHide: !visible, detached: false });
+  say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}، ${cores()} أنوية، الرسم: ${gpuMode() === 'host' ? 'كرت الشاشة' : 'تلقائي'})`);
+  const me = spawn(emuExe(), args, { env: env(), windowsHide: false, detached: false });
+  proc = me;
   let tail = '';
   const keep = (d) => { tail = (tail + String(d)).slice(-3000); };
-  proc.stdout.on('data', keep); proc.stderr.on('data', keep);
-  proc.on('exit', (code) => {
-    proc = null;
-    // كرت الشاشة ما زبط: سكّر بأول دقيقة وهو على «host» → المرة الجاية «auto»
-    if (wantRunning && gpuMode() === 'host' && Date.now() - t0 < 60000 && /gpu|opengl|vulkan|egl|gles|graphics|renderer/i.test(tail) && !/already running|in use|lock/i.test(tail)) {
-      const cc = readCfg(); cc.gpuFallback2 = true; writeCfg(cc); note('المحاكي: الرسم بكرت الشاشة ما زبط — رجعت للتلقائي: ' + tail.replace(/\s+/g, ' ').slice(-200));
+  me.stdout.on('data', keep); me.stderr.on('data', keep);
+  me.on('exit', (code) => {
+    if (proc === me) proc = null;
+    if (!wantRunning) { say('stopped', 'المحاكي انطفى'); return; }
+    if (code === 0) { wantRunning = false; say('stopped', 'نافذة المحاكي انسكّرت — المحاكي انطفى (شغّله من «🤖 المحاكي»)'); return; }
+    crashes.push(Date.now());
+    say('error', `المحاكي وقف بخطأ (رمز ${code})`);
+    log('emulator', 'آخر كلام المحاكي: ' + tail.replace(/\s+/g, ' ').slice(-1500));
+    if (gpuMode() === 'host' && Date.now() - t0 < 60000 && /gpu|opengl|vulkan|egl|gles|graphics|renderer/i.test(tail) && !/already running|in use|lock/i.test(tail)) {
+      const cc = readCfg(); cc.gpuFallback2 = true; writeCfg(cc); note('المحاكي: الرسم بكرت الشاشة ما زبط — المرة الجاية تلقائي: ' + tail.replace(/\s+/g, ' ').slice(-200));
     }
-    say(wantRunning ? 'error' : 'stopped', wantRunning ? `المحاكي سكّر لحاله (رمز ${code}) — بيرجع يشتغل بعد دقيقة` : 'المحاكي انطفى');
-    if (wantRunning) log('emulator', 'آخر كلام المحاكي: ' + tail.replace(/\s+/g, ' ').slice(-1500));
   });
-  await run(adbExe(), ['start-server'], 30000);
-  for (let i = 0; i < 60; i++) {           // لحد 5 دقائق أول مرة (الإقلاع من الصفر)
+  for (let i = 0; i < 60; i++) {           // لحد 5 دقائق
     await new Promise((r) => setTimeout(r, 5000));
-    if (!proc) return false;
-    if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(tail); if (!wantVisible) await winShow(false); return true; }
+    if (proc !== me) return false;
+    if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(tail); return true; }
   }
   say('error', 'المحاكي ما خلّص الإقلاع خلال 5 دقائق');
   return false;
-}
-
-let wantVisible = false;
-/**
- * Shows / hides the emulator's own window at once (no restart): Windows' ShowWindow on the windows titled
- * «Android Emulator - …» (its toolbar too). Returns how many windows; 0 = not found (logged).
- */
-function winShow(show) {
-  if (process.platform !== 'win32') return Promise.resolve(0);
-  // (19/12: ظهر شريط الأزرار بس، والشاشة نفسها ضلت مخفية — هي نافذة بلا عنوان) — الإخفاء بيحفظ أرقام كل النوافذ
-  // الظاهرة للمحاكي بملف، والإظهار بيرجّع نفسها بالضبط.
-  const file = path.join(sdk(), 'emu-windows.txt').replace(/'/g, "''");
-  const ps = `Add-Type @"
-using System; using System.Runtime.InteropServices; using System.Text;
-public class SW { public delegate bool EP(IntPtr h, IntPtr l);
-[DllImport("user32.dll")] public static extern bool EnumWindows(EP f, IntPtr l);
-[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
-[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
-[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
-"@
-$ids = @(Get-Process -Name 'qemu-system-x86_64*','emulator*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-$file = '${file}'
-$n = 0
-$main = [IntPtr]::Zero
-$mine = New-Object System.Collections.ArrayList
-[SW]::EnumWindows({ param($h, $l)
-  $p2 = 0; [void][SW]::GetWindowThreadProcessId($h, [ref]$p2)
-  if ($ids -contains [int]$p2) {
-    $sb = New-Object Text.StringBuilder 512; [void][SW]::GetWindowText($h, $sb, 512); $t = $sb.ToString()
-    if ($t -like 'Android Emulator*') { $script:main = $h }
-    [void]$script:mine.Add(@{ h = $h; t = $t; v = [SW]::IsWindowVisible($h) })
-  }
-  $true }, [IntPtr]::Zero) | Out-Null
-if (${show ? '$true' : '$false'}) {
-  $saved = @(); if (Test-Path $file) { $saved = Get-Content $file | Where-Object { $_ } | ForEach-Object { [IntPtr][long]$_ } }
-  foreach ($h in $saved) { if ([SW]::IsWindow($h)) { [void][SW]::ShowWindow($h, 5); $n++ } }
-  # ما في ملف (انخبّت بنسخة قديمة): نوافذه اللي بلا عنوان كمان (فيهن الشاشة نفسها)
-  if ($n -eq 0) { foreach ($w in $mine) { if ($w.t -eq '' -or $w.t -eq 'Emulator' -or $w.t -like 'Android Emulator*') { [void][SW]::ShowWindow($w.h, 5); $n++ } } }
-  if ($main -ne [IntPtr]::Zero) { [void][SW]::ShowWindow($main, 5); [void][SW]::SetForegroundWindow($main); if ($n -eq 0) { $n = 1 } }
-} else {
-  $vis = @($mine | Where-Object { $_.v })
-  if ($vis.Count -gt 0) { ($vis | ForEach-Object { [long]$_.h }) -join [Environment]::NewLine | Set-Content $file }
-  foreach ($w in $vis) { [void][SW]::ShowWindow($w.h, 0); $n++ }
-  if ($n -eq 0 -and $main -ne [IntPtr]::Zero) { $n = 1 }
-}
-Write-Output $n`;
-  return run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], 20000).then((r) => {
-    const n = parseInt((r.out || '').trim(), 10) || 0;
-    note(`المحاكي: ${show ? 'نافذته ظاهرة' : 'نافذته مخفية'} (${n} نافذة)${n ? '' : ' — ما لقيت نافذته (' + (r.err || '').slice(0, 160) + ')'}`);
-    return n;
-  });
 }
 
 /** (19/12) سجل السرعة: نوع الرسم اللي اختاره المحاكي، وحِمل أندرويد بعد دقيقتين — عشان نعرف السبب من الأرقام. */
@@ -395,57 +336,54 @@ function setup(logFn, noteFn) {
     try { await install(); return { ok: true }; } catch (x) { say('error', 'التنزيل/التجهيز: ' + String(x.message || x)); return { ok: false, msg: state.msg }; }
   });
   ipcMain.handle('emu:accel', async (e) => (guard(e) ? accelCheck() : null));
-  ipcMain.handle('emu:start', async (e, visible) => (guard(e) ? start(!!visible) : false));
+  ipcMain.handle('emu:start', async (e) => (guard(e) ? start() : false));
   ipcMain.handle('emu:stop', async (e) => (guard(e) ? stop() : false));
-  ipcMain.handle('emu:show', async (e, visible) => {
-    if (!guard(e)) return false;
-    if (!proc) return start(!!visible);
-    wantVisible = !!visible;
-    let n = 0;
-    for (let i = 0; i < 4 && !n; i++) { if (i) await new Promise((r) => setTimeout(r, 2500)); n = await winShow(!!visible); }
-    if (!n) note('المحاكي: ما لقيت نافذته (شغّال بس نافذته مش ظاهرة لويندوز) — ما عدت شغّلته');
-    return !!n || !visible;
-  });
   ipcMain.handle('emu:mode', async (e, mode) => {
     if (!guard(e) || !MODES[mode]) return false;
     const c = readCfg(); c.mode = mode; writeCfg(c);
     say('mode', mode === 'tablet' ? `وضع آيباد (${MODES.tablet.w}×${MODES.tablet.h})` : `وضع جوال (${MODES.phone.w}×${MODES.phone.h})`);
-    if (proc) { await stop(); return start(false); }
+    if (proc) { await stop(); return start(); }
     return true;
-  });
-  // (19/12) العرض جوّا شاشة جوالي: جسر ADB محلي (127.0.0.1) — الصفحة بتتصل فيه متل الجوال، وهو بيوصل للمحاكي عبر adb.
-  let bridge = null;
-  const ensureUp = async () => {
-    if (!fs.existsSync(emuExe())) return false;
-    await run(adbExe(), ['start-server'], 30000);
-    if (proc && await booted()) return true;
-    if (!proc) { log('emulator', 'عرض المحاكي طلب تشغيله — بيقلع (مخفي)'); return start(false); }
-    for (let i = 0; i < 60; i++) { if (await booted()) return true; await new Promise((r) => setTimeout(r, 2000)); }
-    return false;
-  };
-  ipcMain.handle('emu:bridge', async (e) => {
-    if (!guard(e)) return { port: 0 };
-    if (!bridge) bridge = await require('./adbbridge').start({ log: (m) => log('emulator', m), serial: SERIAL, ensure: ensureUp });
-    return { port: bridge.port };
   });
   ipcMain.handle('emu:saver', async (e, on) => {
     if (!guard(e)) return false;
     const c = readCfg(); c.saver = !!on; writeCfg(c);
     note(`المحاكي: ${on ? 'الوضع الموفّر (نواتين — أبطأ وأخف على البطارية)' : 'الوضع العادي (4 أنوية)'}${proc ? ' — بيعيد التشغيل' : ''}`);
-    if (proc) { await stop(); return start(false); }
+    if (proc) { await stop(); return start(); }
     return true;
   });
   ipcMain.handle('emu:autostart', (e, on) => { if (!guard(e)) return false; const c = readCfg(); c.autoStart = !!on; writeCfg(c); return true; });
+  // «احذفه بالكامل ونثبته مرة وحدة»: بيطفيه، وبيمسح كل ملفاته (البرامج، النظام، الجهاز وبياناته، الإعدادات) — بيضل بس
+  // موافقتك على الرخصة ووضع جوال/آيباد — وبعدين بينزّله من جديد نظيف.
+  ipcMain.handle('emu:reset', async (e) => {
+    if (!guard(e)) return { ok: false };
+    try {
+      note('المحاكي: حذف كامل بطلب صاحب المحل — بيطفي وبيمسح كل ملفاته');
+      await stop();
+      try { await run(adbExe(), ['kill-server'], 15000); } catch (x) {}
+      const keep = readCfg();
+      fs.rmSync(root(), { recursive: true, force: true });
+      writeCfg({ licenseAccepted: !!keep.licenseAccepted, acceptedAt: keep.acceptedAt, mode: keep.mode || 'phone', autoStart: keep.autoStart });
+      note('المحاكي: انمسح بالكامل ✅ — بينزل من جديد');
+      await install();
+      return { ok: true };
+    } catch (x) { say('error', 'الحذف/التنزيل من جديد: ' + String(x.message || x)); return { ok: false, msg: state.msg }; }
+  });
   ipcMain.handle('emu:apk', async (e, urls, sha256, size) => (guard(e) ? installApk(urls, sha256, size) : { ok: false }));
 
-  // تشغيل مع البرنامج + حارس كل دقيقة
-  setTimeout(() => { const c = readCfg(); if (c.autoStart !== false && c.licenseAccepted && fs.existsSync(emuExe())) start(false); }, 20000);
+  // تشغيل مع البرنامج + حارس كل دقيقة (وقف بخطأ = بيرجع، لحد 3 مرات بالساعة؛ ما بيرد 5 دقائق = إعادة تشغيل)
+  setTimeout(() => { const c = readCfg(); if (c.autoStart !== false && c.licenseAccepted && fs.existsSync(emuExe())) start(); }, 20000);
+  let gaveUpSaid = false;
   setInterval(async () => {
-    if (!wantRunning) return;
-    if (!proc) { start(false); return; }
+    if (!wantRunning || starting) return;
+    if (!proc) {
+      const recent = crashes.filter((t) => Date.now() - t < 3600000);
+      if (recent.length >= 3) { if (!gaveUpSaid) { gaveUpSaid = true; say('error', 'المحاكي وقف بخطأ 3 مرات بساعة — ما رح أعيد تشغيله لحاله. شغّله من «🤖 المحاكي» وابعت السجل'); } return; }
+      gaveUpSaid = false; start(); return;
+    }
     if (Date.now() - lastBootOkAt < 60000) return;
     if (await booted()) lastBootOkAt = Date.now();
-    else if (Date.now() - lastBootOkAt > 5 * 60000 && lastBootOkAt) { say('error', 'المحاكي ما بيرد من 5 دقائق — إعادة تشغيل'); await stop(); wantRunning = true; start(false); }
+    else if (Date.now() - lastBootOkAt > 5 * 60000 && lastBootOkAt) { say('error', 'المحاكي ما بيرد من 5 دقائق — إعادة تشغيل'); await stop(); start(); }
   }, 60000);
   app.on('before-quit', () => { wantRunning = false; if (proc) { try { execFile(adbExe(), ['-s', SERIAL, 'emu', 'kill'], { env: env() }); } catch (x) {} } });
 }
