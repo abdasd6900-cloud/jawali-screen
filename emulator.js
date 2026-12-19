@@ -197,6 +197,17 @@ async function accelCheck() {
   return { ok, msg: ok ? 'التسريع شغّال ✅' : 'ميزة «Windows Hypervisor Platform» مش مفعّلة بويندوز', detail: out.slice(0, 600) };
 }
 
+/** (19/12) المحاكي موجود (شغّال أو عم يقلع) حتى لو مش من هالنسخة من البرنامج. */
+async function present() {
+  const r = await run(adbExe(), ['devices'], 15000).catch(() => null);
+  return !!(r && r.ok && new RegExp(SERIAL + '\\s+(device|offline)').test(r.out || ''));
+}
+/** (19/12 «المحاكي معلق ع واتس اب من نص ساعة»): نسخة شغّالة من قبل بنتبنّاها بدل ما نسكّرها — ما في عملية إلنا عليها. */
+function adopt() {
+  const me = { adopted: true, kill() {} };
+  proc = me; wantRunning = true;
+  return me;
+}
 async function booted() {
   const r = await adb(['shell', 'getprop', 'sys.boot_completed'], 15000);
   return r.ok && r.out.trim() === '1';
@@ -220,10 +231,20 @@ async function startOnce() {
   const c = readCfg();
   if (!fs.existsSync(emuExe()) || !fs.existsSync(path.join(imgDir(), 'system.img'))) { say('error', 'المحاكي مش منزّل بعد'); return false; }
   await run(adbExe(), ['start-server'], 30000);
-  if (await booted()) {
-    note('المحاكي: لقيت نسخة شغّالة من قبل — بسكّرها وبشغّل من جديد');
-    await adb(['emu', 'kill'], 30000);
-    for (let i = 0; i < 20 && (await booted()); i++) await new Promise((r) => setTimeout(r, 1000));
+  // (19/12) سكّرة البرنامج ما عادت بتطفي المحاكي (كانت بتقطع واتساب نص استرجاع الوسائط). لما يفتح البرنامج والمحاكي
+  // شغّال أو عم يقلع: بيكمّل عليه، ما بيسكّره.
+  if (await present()) {
+    const me = adopt();
+    const t1 = Date.now();
+    note('المحاكي: لقيته شغّال من قبل — بكمّل عليه بدون إعادة تشغيل');
+    for (let i = 0; i < 120; i++) {            // لحد 10 دقائق إذا كان عم يقلع
+      if (proc !== me) return false;
+      if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي شغّال ✅${i ? ` (خلص إقلاعه بـ${Math.round((Date.now() - t1) / 1000)} ثانية)` : ''}`); return true; }
+      if (!(await present())) { proc = null; say('stopped', 'المحاكي انطفى وهو عم يقلع'); return false; }
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+    say('error', 'المحاكي الشغّال من قبل ما خلّص إقلاعه خلال 10 دقائق — اضغط «⏹️ إيقاف» وبعدين «▶️ تشغيل»');
+    return false;
   }
   makeAvd(c.mode || 'phone');
   const m = MODES[c.mode] || MODES.phone;
@@ -231,12 +252,18 @@ async function startOnce() {
   const t0 = Date.now();
   wantRunning = true;
   say('starting', `بيشتغل (${c.mode === 'tablet' ? 'وضع آيباد' : 'وضع جوال'}، ${cores()} أنوية، الرسم: ${gpuMode() === 'host' ? 'كرت الشاشة' : 'تلقائي'})`);
-  const me = spawn(emuExe(), args, { env: env(), windowsHide: false, detached: false });
+  // detached: المحاكي بيضل شغّال لو سكّرت شاشة جوالي أو تحدّثت (19/12).
+  // كلامه لملف (مش لأنبوب): لو البرنامج سكّر، المحاكي ما بينقطع عنه إشي.
+  const outFile = path.join(root(), 'emulator-out.log');
+  let fd = null; try { fd = fs.openSync(outFile, 'w'); } catch (e) {}
+  const me = spawn(emuExe(), args, { env: env(), windowsHide: false, detached: true, stdio: ['ignore', fd ?? 'ignore', fd ?? 'ignore'] });
+  try { me.unref(); } catch (e) {}
+  try { if (fd != null) fs.closeSync(fd); } catch (e) {}
   proc = me;
   let tail = '';
-  const keep = (d) => { tail = (tail + String(d)).slice(-3000); };
-  me.stdout.on('data', keep); me.stderr.on('data', keep);
+  const readTail = () => { try { const b = fs.readFileSync(outFile, 'utf8'); tail = b.slice(-3000); } catch (e) {} return tail; };
   me.on('exit', (code) => {
+    readTail();
     if (proc === me) proc = null;
     if (!wantRunning) { say('stopped', 'المحاكي انطفى'); return; }
     if (code === 0) { wantRunning = false; say('stopped', 'نافذة المحاكي انسكّرت — المحاكي انطفى (شغّله من «🤖 المحاكي»)'); return; }
@@ -247,12 +274,13 @@ async function startOnce() {
       const cc = readCfg(); cc.gpuFallback2 = true; writeCfg(cc); note('المحاكي: الرسم بكرت الشاشة ما زبط — المرة الجاية تلقائي: ' + tail.replace(/\s+/g, ' ').slice(-200));
     }
   });
-  for (let i = 0; i < 60; i++) {           // لحد 5 دقائق
+  for (let i = 0; i < 120; i++) {          // لحد 10 دقائق (إقلاع بعد طفية مفاجئة بيطوّل)
     await new Promise((r) => setTimeout(r, 5000));
     if (proc !== me) return false;
-    if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(tail); return true; }
+    if (await booted()) { lastBootOkAt = Date.now(); say('running', `المحاكي اشتغل ✅ (بـ${Math.round((Date.now() - t0) / 1000)} ثانية)`); await lighten(); perfLater(readTail()); return true; }
+    if (i === 60) note('المحاكي: صارله 5 دقائق عم يقلع — بستنى لحد 10 (ما بسكّره)');
   }
-  say('error', 'المحاكي ما خلّص الإقلاع خلال 5 دقائق');
+  say('error', 'المحاكي ما خلّص الإقلاع خلال 10 دقائق — اضغط «⏹️ إيقاف» وبعدين «▶️ تشغيل»؛ إذا تكرر: «🗑 حذف كامل»');
   return false;
 }
 
@@ -283,10 +311,12 @@ async function lighten() {
 
 async function stop() {
   wantRunning = false;
-  if (!proc) return true;
+  if (!proc && !(await present())) return true;
+  note('المحاكي: بطفيه (بطلبك)');
   await adb(['emu', 'kill'], 30000);          // بيحفظ لقطة للفتح السريع
-  for (let i = 0; i < 20 && proc; i++) await new Promise((r) => setTimeout(r, 1000));
-  if (proc) { try { proc.kill(); } catch (e) {} }
+  for (let i = 0; i < 30 && (proc && !proc.adopted || await present()); i++) await new Promise((r) => setTimeout(r, 1000));
+  if (proc && !proc.adopted) { try { proc.kill(); } catch (e) {} }
+  proc = null;
   return true;
 }
 
@@ -381,11 +411,13 @@ function setup(logFn, noteFn) {
       if (recent.length >= 3) { if (!gaveUpSaid) { gaveUpSaid = true; say('error', 'المحاكي وقف بخطأ 3 مرات بساعة — ما رح أعيد تشغيله لحاله. شغّله من «🤖 المحاكي» وابعت السجل'); } return; }
       gaveUpSaid = false; start(); return;
     }
+    if (proc.adopted && !(await present())) { proc = null; wantRunning = false; say('stopped', 'المحاكي انطفى (انسكّرت نافذته)'); return; }
     if (Date.now() - lastBootOkAt < 60000) return;
     if (await booted()) lastBootOkAt = Date.now();
-    else if (Date.now() - lastBootOkAt > 5 * 60000 && lastBootOkAt) { say('error', 'المحاكي ما بيرد من 5 دقائق — إعادة تشغيل'); await stop(); start(); }
+    else if (Date.now() - lastBootOkAt > 10 * 60000 && lastBootOkAt) { say('error', 'المحاكي ما بيرد من 10 دقائق — إعادة تشغيل'); await stop(); wantRunning = true; start(); }
   }, 60000);
-  app.on('before-quit', () => { wantRunning = false; if (proc) { try { execFile(adbExe(), ['-s', SERIAL, 'emu', 'kill'], { env: env() }); } catch (x) {} } });
+  // (19/12) سكّرة البرنامج أو تحديثه ما بتطفي المحاكي — بيضل شغّال، والفتحة الجاية بتكمّل عليه.
+  app.on('before-quit', () => { wantRunning = false; if (proc) log('emulator', 'البرنامج سكّر — المحاكي ضل شغّال'); });
 }
 
 /** For the main window's status bar. */
