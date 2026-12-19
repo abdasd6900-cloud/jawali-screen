@@ -198,7 +198,7 @@ ipcMain.handle('jd:portalLive', async () => {
 // (19/12) التعليم من شاشة جوالي: الأوامر بتتنفّذ بنافذة سحاب (هي اللي بتسجّل الخطوات وبتحفظها).
 ipcMain.handle('jd:portalLearn', async (e, cmd, arg) => {
   if (!sahabWin || sahabWin.isDestroyed()) return { ok: false, msg: 'نافذة سحاب مسكّرة' };
-  if (!['state', 'takeOver', 'finish', 'start'].includes(String(cmd))) return { ok: false, msg: 'أمر غلط' };
+  if (!['state', 'takeOver', 'finish', 'start', 'open'].includes(String(cmd))) return { ok: false, msg: 'أمر غلط' };
   try {
     const r = await sahabWin.webContents.executeJavaScript(`(window.__portalLearn ? window.__portalLearn[${JSON.stringify(String(cmd))}](${JSON.stringify(arg ?? null)}) : null)`, true);
     if (cmd !== 'state') logLine('portal', 'التعليم من شاشة جوالي: ' + cmd + ' ← ' + JSON.stringify(r && (r.msg || r.ok)).slice(0, 200));

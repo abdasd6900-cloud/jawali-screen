@@ -21,6 +21,7 @@
       "portal.js",
       "router.js",
       "emulator.js",
+      "adbbridge.js",
       "appbar.js",
       "package.json",
       "build/icon.png",
