@@ -8,6 +8,7 @@ let win = null;
 let log = () => {};
 // (19/12) الراوتر بيقبل دخول واحد بس: صاحب المحل بيفتح نفس هالنافذة (نفس الدخول)، وسحاب بيوقف عن الراوتر وهي مفتوحة.
 let ownerOpen = false;
+let blurT = null;
 const OWNER_BUSY = 'صاحب المحل فاتح صفحة الراوتر'; 
 
 function fromSahab(e) {
@@ -31,7 +32,12 @@ function routerWin() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, partition: 'persist:router', backgroundThrottling: false },
   });
   win.on('close', (e) => { if (!app.isQuitting) { e.preventDefault(); win.hide(); } });
-  win.on('hide', () => { if (ownerOpen) { ownerOpen = false; log('router', 'صفحة الراوتر تسكّرت — سحاب رجع يستعمل الراوتر'); } });
+  const ownerDone = (why) => { if (ownerOpen) { ownerOpen = false; clearTimeout(blurT); log('router', 'صفحة الراوتر ' + why + ' — سحاب رجع يستعمل الراوتر'); } };
+  win.on('hide', () => ownerDone('تسكّرت'));
+  win.on('minimize', () => ownerDone('تصغّرت'));
+  // (19/12) تركها مفتوحة ورا الشاشات: بعد دقيقة بدون ما يرجعلها، سحاب بيرجع يقرأ الرسائل (ما بتضيع طلبات الزبائن).
+  win.on('blur', () => { clearTimeout(blurT); if (ownerOpen) blurT = setTimeout(() => ownerDone('ضلت مفتوحة ورا الشاشات دقيقة'), 60000); });
+  win.on('focus', () => clearTimeout(blurT));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => { if (!localUrl(url)) { e.preventDefault(); log('router', 'منع فتح صفحة خارج الشبكة: ' + url); } });
   win.webContents.on('render-process-gone', (e, d) => log('router', 'صفحة الراوتر توقفت: ' + d.reason));
