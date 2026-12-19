@@ -343,9 +343,9 @@ function perfLater(tail) {
     let hostTxt = '';
     if (high) {
       // الحاسوب نفسه: عدد أنويته وكم مشغول — إذا الحاسوب مخنوق، أندرويد بيبيّن مخنوق وهو مش السبب.
-      const hc = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors; (Get-CimInstance Win32_ComputerSystem).NumberOfProcessors; Get-Process | Sort-Object CPU -Descending | Select-Object -First 4 | ForEach-Object { $_.ProcessName }"], 25000);
+      const hc = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors; (Get-CimInstance Win32_ComputerSystem).NumberOfProcessors; $os = Get-CimInstance Win32_OperatingSystem; [math]::Round($os.FreePhysicalMemory/1024); [math]::Round($os.TotalVisibleMemorySize/1024); Get-Process | Sort-Object CPU -Descending | Select-Object -First 4 | ForEach-Object { $_.ProcessName }"], 25000);
       const hl = (hc.out || '').trim().split(/\s*\n\s*/);
-      hostTxt = hc.ok ? `؛ الحاسوب: مشغول ${hl[0] || '?'}٪، أنويته ${hl[1] || '?'}، أكثر برامجه: ${hl.slice(3).join('، ')}` : '؛ الحاسوب: ما قدرت أقرا حِمله';
+      hostTxt = hc.ok ? `؛ الحاسوب: مشغول ${hl[0] || '?'}٪، أنويته ${hl[1] || '?'}، ذاكرته الفاضية ${hl[3] || '?'} من ${hl[4] || '?'} م.ب، أكثر برامجه: ${hl.slice(5).join('، ')}` : '؛ الحاسوب: ما قدرت أقرا حِمله';
       const t = await adb(['shell', 'top', '-b', '-n', '1', '-m', '8', '-o', '%CPU,RES,NAME'], 20000);
       if (t.ok) topTxt = t.out.split('\n').map((x) => x.trim()).filter((x) => /^\d/.test(x)).slice(0, 6).map((x) => x.replace(/\s+/g, ' ')).join(' | ');
       else topTxt = 'ما قدرت أقرا البرامج: ' + (t.err || '').slice(0, 120);
