@@ -202,6 +202,27 @@ async function present() {
   const r = await run(adbExe(), ['devices'], 15000).catch(() => null);
   return !!(r && r.ok && new RegExp(SERIAL + '\\s+(device|offline)').test(r.out || ''));
 }
+/**
+ * (19/12 12:23، صورة: نافذة المحاكي واقفة على 11:49 وكل تشغيل جديد بيسكّر بنفس الثانية) — نسخة معلّقة (adb ما بيشوفها)
+ * ماسكة المحاكي. بنسكّرها بالقوة وبنمسح أقفاله، وبنكتب شو انسكّر.
+ */
+async function killStale(why) {
+  const names = ['qemu-system-x86_64.exe', 'qemu-system-x86_64-headless.exe', 'emulator.exe', 'netsimd.exe'];
+  const done = [];
+  for (const n of names) {
+    const r = await run('taskkill', ['/F', '/T', '/IM', n], 20000).catch(() => null);
+    if (r && r.ok) done.push(n);
+  }
+  let locks = 0;
+  try {
+    const dir = path.join(avdHome(), AVD + '.avd');
+    for (const f of fs.readdirSync(dir)) {
+      if (/\.lock$/i.test(f)) { try { fs.rmSync(path.join(dir, f), { recursive: true, force: true }); locks++; } catch (e) {} }
+    }
+  } catch (e) {}
+  note(`المحاكي: ${why} — سكّرت بالقوة: ${done.length ? done.join('، ') : 'ولا إشي'}؛ أقفال انمسحت: ${locks}`);
+  await new Promise((r) => setTimeout(r, 2000));
+}
 /** (19/12 «المحاكي معلق ع واتس اب من نص ساعة»): نسخة شغّالة من قبل بنتبنّاها بدل ما نسكّرها — ما في عملية إلنا عليها. */
 function adopt() {
   const me = { adopted: true, kill() {} };
@@ -246,6 +267,8 @@ async function startOnce() {
     say('error', 'المحاكي الشغّال من قبل ما خلّص إقلاعه خلال 10 دقائق — اضغط «⏹️ إيقاف» وبعدين «▶️ تشغيل»');
     return false;
   }
+  // ما في محاكي ظاهر لـadb: أي نسخة باقية (معلّقة) بتنسكّر قبل التشغيل، وإلا التشغيل الجديد بيطلع بنفس الثانية.
+  await killStale('قبل التشغيل، أي نسخة معلّقة باقية');
   makeAvd(c.mode || 'phone');
   const m = MODES[c.mode] || MODES.phone;
   const args = ['-avd', AVD, '-no-boot-anim', '-no-audio', '-memory', '2048', '-cores', String(cores()), '-gpu', gpuMode(), '-skin', `${m.w}x${m.h}`, '-port', '5554'];
@@ -264,6 +287,15 @@ async function startOnce() {
   const readTail = () => { try { const b = fs.readFileSync(outFile, 'utf8'); tail = b.slice(-3000); } catch (e) {} return tail; };
   me.on('exit', (code) => {
     readTail();
+    const quick = Date.now() - t0 < 60000;
+    log('emulator', `المحاكي طلع (رمز ${code}، بعد ${Math.round((Date.now() - t0) / 1000)} ث) — آخر كلامه: ` + tail.replace(/\s+/g, ' ').slice(-1200));
+    // طلع بأول دقيقة برمز 0 = مش إنت سكّرته (ما لحق يبيّن): فشل تشغيل، مش سكرة.
+    if (quick && code === 0 && wantRunning) {
+      if (proc === me) proc = null;
+      crashes.push(Date.now());
+      say('error', 'المحاكي سكّر لحاله أول ما بلّش' + (/running multiple|already running|in use|lock/i.test(tail) ? ' (في نسخة ثانية ماسكته)' : '') + ' — بيرجع يجرّب بعد دقيقة');
+      return;
+    }
     if (proc === me) proc = null;
     if (!wantRunning) { say('stopped', 'المحاكي انطفى'); return; }
     if (code === 0) { wantRunning = false; say('stopped', 'نافذة المحاكي انسكّرت — المحاكي انطفى (شغّله من «🤖 المحاكي»)'); return; }
