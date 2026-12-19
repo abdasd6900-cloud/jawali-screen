@@ -30,7 +30,8 @@ contextBridge.exposeInMainWorld('jawaliEmulator', {
   mode: (m) => ipcRenderer.invoke('emu:mode', m),
   autostart: (on) => ipcRenderer.invoke('emu:autostart', !!on),
   installSahab: () => ipcRenderer.invoke('jd:emuInstallSahab'),
-  bridge: () => ipcRenderer.invoke('emu:bridge'),   // العرض جوّا شاشة جوالي (جسر ADB محلي)
+  bridge: () => ipcRenderer.invoke('emu:bridge'),
+  saver: (on) => ipcRenderer.invoke('emu:saver', !!on),   // العرض جوّا شاشة جوالي (جسر ADB محلي)
   primary: (want) => ipcRenderer.invoke('jd:primaryDevice', want),   // بدون قيمة = اقرأ بس
 });
 // (19/12) مواقع الشركات (الشحن من الحاسوب): عرض مباشر للمشاهدة بس.
