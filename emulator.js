@@ -181,7 +181,8 @@ function removeOld() {
 // فالمخفي صار نافذة مخفية (-qt-hide-window) والرسم على كرت الشاشة (host) — متل لما كان برّا. لو كرت الشاشة ما زبط
 // (المحاكي سكّر بأول دقيقة) بيرجع لحاله لـ«auto» وبيتسجّل. و4 أنوية، إلا بـ«الوضع الموفّر» (2).
 const cores = () => (readCfg().saver ? 2 : 4);
-const gpuMode = () => (readCfg().gpuFallback ? 'auto' : 'host');
+// v2 (19/12): the first flag came from a second copy that could not start (AVD in use) — not the graphics.
+const gpuMode = () => (readCfg().gpuFallback2 ? 'auto' : 'host');
 
 function makeAvd(mode) {
   const m = MODES[mode] || MODES.phone;
@@ -215,10 +216,19 @@ async function booted() {
   return r.ok && r.out.trim() === '1';
 }
 
-async function start(visible) {
+let starting = null;
+/** (19/12: 3 copies started together at 09:09 — «exit 1», load 23) one start at a time. */
+function start(visible) {
+  if (starting) { if (visible) wantVisible = true; return starting; }
+  starting = startOnce(visible).finally(() => { starting = null; });
+  return starting;
+}
+async function startOnce(visible) {
   const c = readCfg();
   if (!fs.existsSync(emuExe()) || !fs.existsSync(path.join(imgDir(), 'system.img'))) { say('error', 'المحاكي مش منزّل بعد'); return false; }
   if (proc) return true;
+  // a copy still up from before (its window closed, or the program restarted): stopped cleanly first
+  if (await booted()) { note('المحاكي: لقيت نسخة شغّالة من قبل — بسكّرها وبشغّل من جديد'); await adb(['emu', 'kill'], 30000); for (let i = 0; i < 20 && (await booted()); i++) await new Promise((r) => setTimeout(r, 1000)); }
   makeAvd(c.mode || 'phone');
   const m = MODES[c.mode] || MODES.phone;
   const args = ['-avd', AVD, '-no-boot-anim', '-no-audio', '-memory', '2048', '-cores', String(cores()), '-gpu', gpuMode(), '-skin', `${m.w}x${m.h}`, '-port', '5554'];
@@ -235,7 +245,9 @@ async function start(visible) {
   proc.on('exit', (code) => {
     proc = null;
     // كرت الشاشة ما زبط: سكّر بأول دقيقة وهو على «host» → المرة الجاية «auto»
-    if (wantRunning && gpuMode() === 'host' && Date.now() - t0 < 60000) { const cc = readCfg(); cc.gpuFallback = true; writeCfg(cc); note('المحاكي: الرسم بكرت الشاشة ما زبط — رجعت للتلقائي'); }
+    if (wantRunning && gpuMode() === 'host' && Date.now() - t0 < 60000 && /gpu|opengl|vulkan|egl|gles|graphics|renderer/i.test(tail) && !/already running|in use|lock/i.test(tail)) {
+      const cc = readCfg(); cc.gpuFallback2 = true; writeCfg(cc); note('المحاكي: الرسم بكرت الشاشة ما زبط — رجعت للتلقائي: ' + tail.replace(/\s+/g, ' ').slice(-200));
+    }
     say(wantRunning ? 'error' : 'stopped', wantRunning ? `المحاكي سكّر لحاله (رمز ${code}) — بيرجع يشتغل بعد دقيقة` : 'المحاكي انطفى');
     if (wantRunning) log('emulator', 'آخر كلام المحاكي: ' + tail.replace(/\s+/g, ' ').slice(-1500));
   });
@@ -370,9 +382,10 @@ function setup(logFn, noteFn) {
     if (!guard(e)) return false;
     if (!proc) return start(!!visible);
     wantVisible = !!visible;
-    const n = await winShow(!!visible);
-    if (!n) { note('المحاكي: ما لقيت نافذته — بعيد تشغيله ' + (visible ? 'ظاهر' : 'مخفي')); await stop(); return start(!!visible); }
-    return true;
+    let n = 0;
+    for (let i = 0; i < 4 && !n; i++) { if (i) await new Promise((r) => setTimeout(r, 2500)); n = await winShow(!!visible); }
+    if (!n) note('المحاكي: ما لقيت نافذته (شغّال بس نافذته مش ظاهرة لويندوز) — ما عدت شغّلته');
+    return !!n || !visible;
   });
   ipcMain.handle('emu:mode', async (e, mode) => {
     if (!guard(e) || !MODES[mode]) return false;
