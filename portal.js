@@ -8,6 +8,10 @@ const path = require('path');
 const ORIGIN = 'https://sahabpos.net';
 const LABELS = { sky: 'سكاي', layan: 'ليان', areen: 'أرين', aloha: 'ألوها', quickline: 'كويك لاين', main: 'الموقع', whatsapp: 'واتساب' };
 // (19/12) واتساب ويب: نفس الحاضن والعرض الحي، بس جلسة خاصة فيه، وبدون أدوات مواقع الشركات.
+// (19/12) «بدي الإعدادات كأنه فتح من جوال على جوال، مش سطح مكتب»: صفحات الشركات بتنفتح بهوية جوال وبعرض جوال —
+// نفس شكل الموقع اللي على جوال المحل (والخطوات اللي تعلّمها البرنامج هناك). واتساب ويب بيضل سطح مكتب.
+const PHONE_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const PHONE_W = 412, PHONE_H = 915;
 const WA_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const tabs = new Map();          // key → BrowserWindow
 let activeKey = 'main';
@@ -27,7 +31,7 @@ function fromSahab(e) {
 function makeWin(key) {
   // «الحاضن»: نافذة مخفية فيها صفحة الشركة (WebContentsView) — بتنشال منها لشاشة جوالي وبترجع إلها.
   const holder = new BrowserWindow({
-    show: false, width: 1280, height: 900, title: 'سحاب — ' + (LABELS[key] || key),
+    show: false, width: key === 'whatsapp' ? 1280 : PHONE_W, height: key === 'whatsapp' ? 900 : PHONE_H, title: 'سحاب — ' + (LABELS[key] || key),
     autoHideMenuBar: true, icon: path.join(__dirname, 'build/icon.png'),
     webPreferences: { backgroundThrottling: false },
   });
@@ -38,7 +42,7 @@ function makeWin(key) {
       partition: isWa ? 'persist:wa' : 'persist:portals', backgroundThrottling: false,
     },
   });
-  if (isWa) view.webContents.setUserAgent(WA_UA);
+  view.webContents.setUserAgent(isWa ? WA_UA : PHONE_UA);
   holder.contentView.addChildView(view);
   const fit = () => { if (embedded && embedded.key === key) return; const [w, h] = holder.getContentSize(); view.setBounds({ x: 0, y: 0, width: w, height: h }); };
   fit(); holder.on('resize', fit);
@@ -79,7 +83,16 @@ function embed(key, rect) {
     log('portal', `صفحة ${LABELS[t.key] || t.key} الحية انعرضت بشاشة جوالي`);
   }
   embedded.rect = r;
-  t.view.setBounds(r);
+  // صفحة شركة: بشكل جوال — مستطيل بنسبة شاشة الجوال بنص المكان، وعرض الصفحة 412 (متل الجوال) مكبّر ليعبّي
+  let b = r;
+  if (t.key !== 'whatsapp') {
+    const w = Math.min(r.width, Math.round(r.height * PHONE_W / PHONE_H));
+    const h = Math.round(w * PHONE_H / PHONE_W);
+    b = { x: r.x + Math.round((r.width - w) / 2), y: r.y + Math.round((r.height - h) / 2), width: w, height: h };
+    try { t.view.webContents.setZoomFactor(Math.max(0.3, w / PHONE_W)); } catch (x) {}
+  }
+  embedded.rect = b;
+  t.view.setBounds(b);
   placeGlass();
   return true;
 }
@@ -89,7 +102,7 @@ function unembed(why) {
   const main = getMain();
   try { if (main && !main.isDestroyed() && t) main.contentView.removeChildView(t.view); } catch (x) {}
   try { if (glass && main && !main.isDestroyed()) main.contentView.removeChildView(glass); } catch (x) {}
-  if (t && !t.isDestroyed()) { t.holder.contentView.addChildView(t.view); embedded = null; t.fit(); }
+  if (t && !t.isDestroyed()) { t.holder.contentView.addChildView(t.view); embedded = null; t.fit(); try { t.view.webContents.setZoomFactor(1); } catch (x) {} }
   embedded = null;
   if (why) log('portal', `الصفحة الحية رجعت مخفية (${why})`);
 }
