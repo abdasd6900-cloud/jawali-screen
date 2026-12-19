@@ -35,6 +35,17 @@ webFrame.executeJavaScript(`(function(){
       var body = t ? t.innerText : (rows[i].querySelector('img') ? '📷 صورة' : (rows[i].querySelector('[data-icon*="audio"], [data-icon*="ptt"]') ? '🎤 رسالة صوتية' : ''));
       if (body) tell('open-chat', chat, body, id);
     }
+    // (19/12) رسائل صاحب المحل اللي بيكتبها بإيده بالمحادثة المفتوحة: الأذن بتسكت 30 دقيقة عن هالزبون (متل الجوال).
+    // ردود الأذن نفسها بتطلع هون كمان — سحاب بيعرفها (بتنحفظ قبل الإرسال) وما بيعتبرها منه.
+    var mine = document.querySelectorAll('[data-id^="true_"]');
+    for (var j = 0; j < mine.length; j++) {
+      var mid = mine[j].getAttribute('data-id'); if (!mid || seen.has(mid)) continue;
+      seen.add(mid);
+      if (!ready) continue;
+      var mt = mine[j].querySelector('.selectable-text, [data-pre-plain-text] span');
+      var mb = mt ? mt.innerText : (mine[j].querySelector('img') ? '📷 صورة' : '');
+      if (mb) tell('self', chat, mb, mid);
+    }
   };
   new MutationObserver(function () { clearTimeout(window.__sahabWaT); window.__sahabWaT = setTimeout(scan, 300); }).observe(document, { childList: true, subtree: true });
 })();`).catch(() => {});

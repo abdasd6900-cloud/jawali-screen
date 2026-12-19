@@ -118,14 +118,14 @@ function setup({ logFn, sahabFn, portalMod }) {
   ipcMain.on('wa:in', (e, o) => {
     try { if (e.sender !== wc()) return; } catch (x) { return; }
     if (!o || !o.title || !o.body) return;
-    const key = o.title + '|' + o.body;
+    const key = (o.src === 'self' ? 'self|' : '') + o.title + '|' + o.body;
     const now = Date.now();
     if (now - (recent.get(key) || 0) < 30000) return;      // نفس الرسالة من الإشعار ومن المحادثة المفتوحة
     recent.set(key, now);
     for (const [k, t] of recent) if (now - t > 120000) recent.delete(k);
-    inCount++;
+    if (o.src !== 'self') inCount++;
     const s = getSahab();
-    if (s && !s.isDestroyed()) s.webContents.executeJavaScript(`window.__waWebIn && window.__waWebIn(${JSON.stringify({ title: o.title, body: o.body.slice(0, 4000), src: o.src, at: o.at })})`).catch(() => {});
+    if (s && !s.isDestroyed()) s.webContents.executeJavaScript(`window.__waWebIn && window.__waWebIn(${JSON.stringify({ title: o.title, body: o.body.slice(0, 4000), src: o.src, at: o.at, tag: String(o.tag || '') })})`).catch(() => {});
   });
   ipcMain.handle('wa:state', async (e) => (fromSahab(e) ? { ...(await state()), inCount, sentCount, failCount, queued: queue.length } : null));
   ipcMain.handle('wa:send', (e, to, text) => {
