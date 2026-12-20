@@ -69,11 +69,39 @@ final class SelfAdb extends AbsAdbConnectionManager {
         try {
             SelfAdb l = get(c);
             if (l.isConnected()) return true;
-            return l.autoConnect(c.getApplicationContext(), 12000);
+            // 1) the port that worked last time, or the one read from the wireless-debugging page
+            for (String k : new String[] { "tls_port", "tls_port_seen" }) {
+                int last = G.store(c).getInt(k, 0);
+                if (last > 0 && PortScan.first(java.util.Collections.singletonList(last), p -> l.connect("127.0.0.1", p), 8000) > 0) {
+                    found(c, last, k.equals("tls_port") ? "المنفذ المحفوظ" : "المنفذ اللي قريته من صفحة التصحيح اللاسلكي");
+                    return true;
+                }
+            }
+            // 2) Android's announcement (mDNS)
+            String mdnsErr = "";
+            try { if (l.autoConnect(c.getApplicationContext(), 6000)) { G.store(c).edit().remove("adb_err").apply(); return true; } }
+            catch (Throwable t) { mdnsErr = why(t); if (l.isConnected()) return true; }
+            // 3) Owner 20/12 (Xiaomi: «Timed out while trying to find a valid host address and port» — never announced):
+            //    the phone's own open ports, tried one by one.
+            long scanAgo = System.currentTimeMillis() - G.store(c).getLong("scan_at", 0);
+                java.util.List<Integer> open = scanAgo < 180_000L ? null : PortScan.open(PortScan.FROM, PortScan.TO, 12);
+                if (open != null) G.store(c).edit().putLong("scan_at", System.currentTimeMillis()).apply();
+                else open = new java.util.ArrayList<>();
+            int p = PortScan.first(open, q -> l.connect("127.0.0.1", q), 8000);
+            if (p > 0) { found(c, p, "فحص المنافذ"); return true; }
+            String err = "الإعلان (mDNS): " + (mdnsErr.isEmpty() ? "ما جاوب خلال 6 ثواني" : mdnsErr) + " — فحص المنافذ: " + (scanAgo < 180_000L ? "انعمل قبل أقل من 3 دقايق، بستنى" : open.isEmpty() ? "ولا منفذ مفتوح" : "مفتوحة " + open + " وولا وحدة قبلت");
+            G.store(c).edit().putString("adb_err", err).apply();
+            return false;
         } catch (Throwable t) {
             G.store(c).edit().putString("adb_err", why(t)).apply();
             return false;
         }
+    }
+
+    private static void found(Context c, int port, String how) {
+        boolean again = G.store(c).getInt("tls_port", 0) == port;
+        G.store(c).edit().putInt("tls_port", port).remove("adb_err").apply();
+        if (!again || !how.equals("المنفذ المحفوظ")) G.log(c, "✅ الربط اتصل على المنفذ " + port + " (" + how + ")");
     }
 
     /** Pairs with the code and port of Android's «Pair device with pairing code» window. */

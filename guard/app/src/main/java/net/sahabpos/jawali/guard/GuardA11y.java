@@ -205,6 +205,16 @@ public class GuardA11y extends AccessibilityService {
             }
             case 2: {
                 if (r == null) return false;
+                // The page shows «عنوان IP والمنفذ 192.168.x.x:PORT» — the port the link connects to, kept for it.
+                for (AccessibilityNodeInfo x : all(r)) {
+                    CharSequence t = x.getText();
+                    Matcher pm = t == null ? null : IP_PORT.matcher(t);
+                    if (pm != null && pm.find()) {
+                        int seenPort = Integer.parseInt(pm.group(2));
+                        if (G.store(this).getInt("tls_port_seen", 0) != seenPort) { G.store(this).edit().putInt("tls_port_seen", seenPort).apply(); G.log(this, "قريت منفذ التصحيح اللاسلكي من الصفحة: " + seenPort); }
+                        break;
+                    }
+                }
                 // Xiaomi: «قم بإقران الجهاز بإستخدام الرمز» — «إقران» + «رمز», never the QR one.
                 AccessibilityNodeInfo n = findScrollingWords(r, new String[][] { { "اقران", "رمز" }, { "pair", "code" } }, new String[] { "qr" });
                 return n != null && click(n);
