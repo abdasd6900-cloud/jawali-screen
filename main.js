@@ -169,7 +169,8 @@ const fromScreen = (e) => { try { return (e.senderFrame ? e.senderFrame.url : e.
 // The guard's APK from its fixed release, checked against its published SHA-256 before it reaches the phone.
 ipcMain.handle('jd:guardApk', async (e) => {
   if (!fromScreen(e)) return { ok: false, error: 'مش من صفحة شاشة جوالي' };
-  const base = 'https://github.com/abdasd6900-cloud/jawali-screen/releases/download/guard-latest/';
+  // built and signed by Sahab's private repo (its key never in a repo), published to the public bucket «downloads»
+  const base = 'https://nguksqxmoaborxorbquw.supabase.co/storage/v1/object/public/downloads/guard/';
   try {
     const get = async (u) => { const r = await fetch(u, { cache: 'no-store', redirect: 'follow' }); if (!r.ok) throw new Error(`${r.status} ${u.split('/').pop()}`); return Buffer.from(await r.arrayBuffer()); };
     const apk = await get(base + 'JawaliGuard.apk');

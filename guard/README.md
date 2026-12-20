@@ -9,5 +9,6 @@ Blocker off — by itself; asks «شاشة جوالي» on the computer to unloc
 - Commands: `am broadcast -f 0x20 -a net.sahabpos.jawali.guard.CMD -n net.sahabpos.jawali.guard/.CmdReceiver --es do fix`
   (protect / unprotect --es pkg P, pair, autoblocker, trust_fp --es fp F, trust_ssid, untrust). Only the shell may send them.
 - State and log: `dumpsys activity service net.sahabpos.jawali.guard/.GuardService` (Sahab copies the log into its own).
-- Built by `.github/workflows/guard.yml`; main → release «guard-latest» (JawaliGuard.apk + .sha256), signed with the
-  GUARD_KEYSTORE_B64 / GUARD_KEYSTORE_PASSWORD secrets (the same key every time, or updates fail).
+- Built and signed by the private Sahab repo (`.github/workflows/build-guard.yml`, run by hand): its signing key is made
+  once by that build and kept in the private storage bucket (never in a repo); the APK + .sha256 go to the public bucket
+  «downloads» (guard/JawaliGuard.apk), where «شاشة جوالي» downloads it and checks the SHA-256.
