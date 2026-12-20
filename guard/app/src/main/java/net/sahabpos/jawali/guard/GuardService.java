@@ -166,12 +166,23 @@ public class GuardService extends Service {
             // 5) what needs the screen: asks «شاشة جوالي» to unlock while locked
             JSONArray jobs = new JSONArray(Jobs.pending(c));
             st.put("jobs", jobs);
-            if (jobs.length() > 0 && locked) {
+            // After a restart nothing of the apps (Sahab, WhatsApp, the banks) runs before the first unlock: the
+            // computer is asked to unlock it too (and the owner told once).
+            boolean beforeFirstUnlock = !G.userUnlocked(c);
+            if (beforeFirstUnlock && !G.store(c).getBoolean("told_boot", false)) {
+                G.store(c).edit().putBoolean("told_boot", true).apply();
+                G.alert(c, 103, "🔒 الجوال انعاد تشغيله", "البرامج ما بتشتغل قبل أول فتح للقفل — طلبت من شاشة جوالي على الحاسوب تفتحه؛ إذا الحاسوب مطفي افتحه انت مرة.");
+            } else if (!beforeFirstUnlock && G.store(c).getBoolean("told_boot", false)) {
+                G.store(c).edit().remove("told_boot").apply();
+                G.cancel(c, 103);
+                G.log(c, "✅ انفتح القفل بعد إعادة التشغيل");
+            }
+            if ((jobs.length() > 0 && locked) || beforeFirstUnlock) {
                 if (lockedSince == 0) lockedSince = System.currentTimeMillis();
                 if (secure) Settings.Global.putString(getContentResolver(), G.UNLOCK_KEY, String.valueOf(System.currentTimeMillis()));
                 if (System.currentTimeMillis() - lockedSince > 10 * 60_000L && !G.store(c).getBoolean("told_locked", false)) {
                     G.store(c).edit().putBoolean("told_locked", true).apply();
-                    G.alert(c, 102, "🔒 الحارس بدّه الجوال مفتوح", "عنده شغل (" + Jobs.labels(c) + ") — شاشة جوالي على الحاسوب ما فتحته خلال 10 دقائق. افتح القفل مرة.");
+                    G.alert(c, 102, "🔒 الحارس بدّه الجوال مفتوح", (beforeFirstUnlock ? "بعد إعادة التشغيل" : "عنده شغل (" + Jobs.labels(c) + ")") + " — شاشة جوالي على الحاسوب ما فتحته خلال 10 دقائق. افتح القفل مرة.");
                 }
             } else {
                 lockedSince = 0;
