@@ -161,7 +161,7 @@ public class GuardA11y extends AccessibilityService {
         try {
             if (G.locked(this)) { fail("انقفل الجوال بالنص"); return; }
             if (pinAsked()) { fail("سامسونج طلب رمز القفل — ما بكتبه أبداً، اعملها انت مرة"); alertPin(); return; }
-            if (System.currentTimeMillis() - stepAt > 25_000) { fail("علّقت بالخطوة " + step); return; }
+            if (System.currentTimeMillis() - stepAt > 25_000) { fail("علّقت بالخطوة " + step + " — اللي على الشاشة: " + seen()); return; }
             boolean next = Jobs.PAIR.equals(job) ? pairStep() : autoBlockerStep();
             if (job == null) return;
             if (next) { step++; stepAt = System.currentTimeMillis(); }
@@ -198,26 +198,33 @@ public class GuardA11y extends AccessibilityService {
                 return true;
             case 1: {
                 if (r == null) return false;
-                AccessibilityNodeInfo n = findScrolling(r, "تصحيح الأخطاء اللاسلكي", "التصحيح اللاسلكي", "تصحيح لاسلكي", "Wireless debugging");
+                // Owner 20/12 (Redmi Note 8): Xiaomi calls it «تصحيح أخطاء اللاسلكي» — any label with «تصحيح» + «لاسلكي»
+                // (never «شهادة العرض اللاسلكي»), or «wireless debugging».
+                AccessibilityNodeInfo n = findScrollingWords(r, new String[][] { { "تصحيح", "لاسلكي" }, { "wireless debugging" } }, null);
                 return n != null && click(n);
             }
             case 2: {
                 if (r == null) return false;
-                AccessibilityNodeInfo n = findScrolling(r, "إقران الجهاز باستخدام رمز إقران", "الإقران باستخدام رمز", "رمز الإقران", "Pair device with pairing code");
+                // Xiaomi: «قم بإقران الجهاز بإستخدام الرمز» — «إقران» + «رمز», never the QR one.
+                AccessibilityNodeInfo n = findScrollingWords(r, new String[][] { { "اقران", "رمز" }, { "pair", "code" } }, new String[] { "qr" });
                 return n != null && click(n);
             }
             case 3: {
+                // The code and the port from the same window (the pairing window) — the page behind it shows the
+                // connect port (another number).
                 String code = null, port = null;
                 for (AccessibilityNodeInfo root : roots()) {
                     if (root == null) continue;
+                    String c1 = null, p1 = null;
                     for (AccessibilityNodeInfo n : all(root)) {
                         CharSequence t = n.getText();
                         if (t == null) continue;
                         Matcher cm = CODE.matcher(t);
-                        if (cm.find()) code = cm.group(1);
+                        if (cm.find()) c1 = cm.group(1);
                         Matcher pm = IP_PORT.matcher(t);
-                        if (pm.find()) port = pm.group(2);
+                        if (pm.find()) p1 = pm.group(2);
                     }
+                    if (c1 != null && p1 != null) { code = c1; port = p1; }
                 }
                 if (code == null || port == null) return false;
                 final String fc = code; final int fp = Integer.parseInt(port);
@@ -360,6 +367,51 @@ public class GuardA11y extends AccessibilityService {
     }
 
     /** The first node whose text is (or starts with) one of the labels — exact first, then contains. */
+    /** Arabic letters folded (أ إ آ → ا، ة → ه، ى → ي, no tashkeel) and lower case — for matching labels by words. */
+    static String fold(String t) {
+        if (t == null) return "";
+        return t.replaceAll("[\\u064B-\\u0652\\u0640]", "").replaceAll("[أإآ]", "ا").replace('ة', 'ه').replace('ى', 'ي').toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** A label holding every word of one of the groups (folded), and none of the excluded words. */
+    static boolean matchesWords(String label, String[][] groups, String[] not) {
+        String l = fold(label);
+        if (l.isEmpty()) return false;
+        if (not != null) for (String x : not) if (l.contains(fold(x))) return false;
+        for (String[] g : groups) {
+            boolean all = true;
+            for (String w : g) if (!l.contains(fold(w))) { all = false; break; }
+            if (all) return true;
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findScrollingWords(AccessibilityNodeInfo root, String[][] groups, String[] not) {
+        for (AccessibilityNodeInfo n : all(root)) if (matchesWords(label(n), groups, not)) return n;
+        for (AccessibilityNodeInfo s : all(root)) if (s.isScrollable()) { s.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); break; }
+        return null;
+    }
+
+    /** What is on the screen now (labels, up to 40) — written to the log when a step got stuck, so the real names are known. */
+    private String seen() {
+        StringBuilder b = new StringBuilder();
+        int k = 0;
+        try {
+            for (AccessibilityNodeInfo root : roots()) {
+                if (root == null) continue;
+                b.append('[').append(root.getPackageName()).append("] ");
+                for (AccessibilityNodeInfo n : all(root)) {
+                    String l = label(n);
+                    if (l.isEmpty() || l.length() > 60) continue;
+                    if (CODE.matcher(l).find()) l = "••••••";   // a pairing code never written
+                    b.append(l).append(" / ");
+                    if (++k >= 40) return b.toString();
+                }
+            }
+        } catch (Throwable t) { b.append("(ما قدرت أقرا الشاشة: ").append(t.getClass().getSimpleName()).append(')'); }
+        return k == 0 && b.length() == 0 ? "(ولا إشي)" : b.toString();
+    }
+
     private static AccessibilityNodeInfo find(AccessibilityNodeInfo root, String... labels) {
         List<AccessibilityNodeInfo> nodes = all(root);
         for (String l : labels) for (AccessibilityNodeInfo n : nodes) if (label(n).equalsIgnoreCase(l)) return n;
