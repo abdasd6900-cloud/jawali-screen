@@ -163,6 +163,38 @@ ipcMain.handle('tcp:write', (e, id, bytes) => { const s = sockets.get(id); if (s
 ipcMain.handle('tcp:close', (e, id) => { const s = sockets.get(id); if (s) { try { s.destroy(); } catch (x) {} sockets.delete(id); } });
 
 ipcMain.handle('jd:version', () => app.getVersion());
+
+// ---- حارس الجوال (20/12): الصفحة بتثبّته على الجوال، وبتحفظ رمز القفل مشفّراً هون ----
+const fromScreen = (e) => { try { return (e.senderFrame ? e.senderFrame.url : e.sender.getURL()).startsWith(ORIGIN + '/screen'); } catch (x) { return false; } };
+// The guard's APK from its fixed release, checked against its published SHA-256 before it reaches the phone.
+ipcMain.handle('jd:guardApk', async (e) => {
+  if (!fromScreen(e)) return { ok: false, error: 'مش من صفحة شاشة جوالي' };
+  const base = 'https://github.com/abdasd6900-cloud/jawali-screen/releases/download/guard-latest/';
+  try {
+    const get = async (u) => { const r = await fetch(u, { cache: 'no-store', redirect: 'follow' }); if (!r.ok) throw new Error(`${r.status} ${u.split('/').pop()}`); return Buffer.from(await r.arrayBuffer()); };
+    const apk = await get(base + 'JawaliGuard.apk');
+    const want = (await get(base + 'JawaliGuard.apk.sha256')).toString('utf8').trim().split(/\s+/)[0];
+    const got = require('crypto').createHash('sha256').update(apk).digest('hex');
+    if (!want || want !== got) return { ok: false, error: 'بصمة الملف مش مطابقة — ما بثبّته' };
+    return { ok: true, bytes: new Uint8Array(apk), size: apk.length, sha256: got };
+  } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
+});
+// The screen page's own small vault (the phone's lock PIN): Windows' encryption (DPAPI), keys «screen.*» only.
+const { safeStorage } = require('electron');
+const screenVaultFile = () => path.join(app.getPath('userData'), 'screen-vault.json');
+const screenVaultRead = () => { try { return JSON.parse(fs.readFileSync(screenVaultFile(), 'utf8')); } catch (x) { return {}; } };
+ipcMain.handle('jd:vaultGet', (e, k) => {
+  if (!fromScreen(e) || !/^screen\./.test(String(k)) || !safeStorage.isEncryptionAvailable()) return null;
+  const v = screenVaultRead()[String(k)];
+  if (!v) return null;
+  try { return safeStorage.decryptString(Buffer.from(v, 'base64')); } catch (x) { return null; }
+});
+ipcMain.handle('jd:vaultSet', (e, k, v) => {
+  if (!fromScreen(e) || !/^screen\./.test(String(k)) || !safeStorage.isEncryptionAvailable()) return false;
+  const all = screenVaultRead();
+  if (v) all[String(k)] = safeStorage.encryptString(String(v)).toString('base64'); else delete all[String(k)];
+  try { fs.writeFileSync(screenVaultFile(), JSON.stringify(all)); return true; } catch (x) { return false; }
+});
 // شريط الحالة بالنافذة الرئيسية (18/12): سحاب، الراوتر، المحاكي — كل وحدة بكلمتين
 ipcMain.handle('jd:health', async () => {
   const out = { version: app.getVersion(), sahab: { open: false, beatAge: null, router: null }, emu: await emulator.brief().catch(() => null) };

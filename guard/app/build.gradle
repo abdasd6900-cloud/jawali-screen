@@ -1,0 +1,47 @@
+// «حارس شاشة جوالي» — the phone side of «شاشة جوالي» (owner 20/12): keeps developer options, USB / wireless
+// debugging, the phone's own link and the chosen apps' permissions on, by itself.
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'net.sahabpos.jawali.guard'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'net.sahabpos.jawali.guard'
+        minSdk 30
+        targetSdk 35
+        versionCode Integer.parseInt(System.getenv('GUARD_VERSION_CODE') ?: '1')
+        versionName '1.0.' + (System.getenv('GUARD_VERSION_CODE') ?: '1')
+    }
+    signingConfigs {
+        release {
+            def ks = System.getenv('GUARD_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('GUARD_KEYSTORE_PASSWORD')
+                keyAlias 'guard'
+                keyPassword System.getenv('GUARD_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv('GUARD_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        // The guard runs the phone's own debugging link (like the experts' tools); hidden settings are read on purpose.
+        abortOnError false
+        checkReleaseBuilds false
+    }
+    packaging { resources { excludes += ['META-INF/*'] } }
+}
+
+dependencies {
+    implementation 'com.github.MuntashirAkon:libadb-android:3.1.1'
+    implementation 'org.conscrypt:conscrypt-android:2.5.2'
+}

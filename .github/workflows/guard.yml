@@ -1,0 +1,60 @@
+name: Build Jawali Guard (phone)
+
+# «حارس شاشة جوالي» — the phone side of شاشة جوالي (owner 20/12). Any branch: built and kept as an artifact (to test);
+# main: published on the fixed release «guard-latest» (never marked «latest»: the Windows program's updates use that).
+on:
+  workflow_dispatch:
+  push:
+    paths: ['guard/**', '.github/workflows/guard.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.GUARD_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "::error::GUARD_KEYSTORE_B64 missing (updates need the same key every time)"; exit 1; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/guard.jks"
+          echo "GUARD_KEYSTORE=$RUNNER_TEMP/guard.jks" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          GUARD_KEYSTORE_PASSWORD: ${{ secrets.GUARD_KEYSTORE_PASSWORD }}
+          GUARD_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          gradle -p guard --no-daemon assembleRelease
+          cp guard/app/build/outputs/apk/release/app-release.apk JawaliGuard.apk
+          ls -la JawaliGuard.apk
+          sha256sum JawaliGuard.apk | cut -d' ' -f1 > JawaliGuard.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JawaliGuard
+          path: |
+            JawaliGuard.apk
+            JawaliGuard.apk.sha256
+          retention-days: 14
+      - name: Publish (main only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view guard-latest >/dev/null 2>&1 || gh release create guard-latest --title "حارس شاشة جوالي" --notes "النسخة الحالية من الحارس — بتنزل من شاشة جوالي ← الحارس." --latest=false
+          gh release upload guard-latest JawaliGuard.apk JawaliGuard.apk.sha256 --clobber
+          gh release edit guard-latest --latest=false --notes "النسخة ${{ github.run_number }} — بتنزل من شاشة جوالي ← الحارس."
