@@ -144,6 +144,9 @@ public class GuardService extends Service {
             }
             st.put("paired", SelfAdb.paired(c));
             st.put("linked", linked);
+            // Owner 20/12 (installed on the phone itself, without the computer): once its own link works it gives itself
+            // what the computer would have given — the right to change settings, its accessibility, its battery exemption.
+            if (linked) selfRights(c);
 
             // 3) the protected apps
             Apps.restoreAll(c, linked);
@@ -203,6 +206,24 @@ public class GuardService extends Service {
             Settings.Global.putInt(c.getContentResolver(), key, v);
             on.append(label).append("، ");
         } catch (Throwable t) { G.log(c, "ما قدرت أشغّل " + label + ": " + SelfAdb.why(t)); }
+    }
+
+    private void selfRights(Context c) {
+        try {
+            if (!G.canWriteSecure(c)) {
+                String r = SelfAdb.run(c, "pm grant " + G.PKG + " android.permission.WRITE_SECURE_SETTINGS 2>&1").trim();
+                G.log(c, G.canWriteSecure(c) ? "✅ أعطيت حالي إذن تعديل الإعدادات (عن طريق ربطي)" : "ما قدرت آخد إذن تعديل الإعدادات: " + r);
+                if (G.canWriteSecure(c)) G.store(c).edit().remove("told_secure").apply();
+            }
+            String comp = G.PKG + "/" + G.PKG + ".GuardA11y";
+            String cur = android.provider.Settings.Secure.getString(c.getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (cur == null || !cur.contains(comp)) {
+                SelfAdb.run(c, "appops set " + G.PKG + " ACCESS_RESTRICTED_SETTINGS allow 2>&1");
+                String next = (cur == null || cur.isEmpty() || "null".equals(cur) ? "" : cur + ":") + comp;
+                SelfAdb.run(c, "settings put secure enabled_accessibility_services '" + next + "'; settings put secure accessibility_enabled 1");
+                G.log(c, "🔧 شغّلت إمكانية الوصول للحارس (عن طريق ربطي)");
+            }
+        } catch (Throwable t) { G.log(c, "صلاحيات الحارس لحاله: " + SelfAdb.why(t)); }
     }
 
     private void selfBattery(Context c) {
