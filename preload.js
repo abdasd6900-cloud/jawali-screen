@@ -11,6 +11,10 @@ contextBridge.exposeInMainWorld('jawaliDesktop', {
   autostart: on => ipcRenderer.invoke('jd:autostart', on),     // undefined = اقرأ الحالة فقط
   state: () => ipcRenderer.invoke('jd:state'),
   openSahab: () => ipcRenderer.invoke('jd:openSahab'),       // نافذة سحاب + محرك مواقع الشركات
+  // (20/12) حارس الجوال: ملفه (من إصداره الثابت، بفحص البصمة) + خزنة رمز قفل الجوال (مشفّرة بويندوز)
+  guardApk: () => ipcRenderer.invoke('jd:guardApk'),
+  vaultGet: (k) => ipcRenderer.invoke('jd:vaultGet', k),
+  vaultSet: (k, v) => ipcRenderer.invoke('jd:vaultSet', k, v),
   // اتصال شبكي خام بالجوال (ADB على TCP) للواي فاي بدون كابل
   tcpConnect: (host, port) => ipcRenderer.invoke('tcp:connect', host, port),
   tcpWrite: (id, bytes) => ipcRenderer.invoke('tcp:write', id, bytes),
