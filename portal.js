@@ -19,6 +19,19 @@ function phoneView(wc, width) {
   // البرنامج كله؛ رجعنا للتكبير العادي: عرض الصفحة 412 (جوال) مكبّر ليعبّي المكان كله، بدون فراغ.
   try { if (!wc || wc.isDestroyed()) return; wc.setZoomFactor(Math.max(0.5, Math.min(2.5, (width || PHONE_W) / PHONE_W))); } catch (x) {}
 }
+// (20/12 «الباركود ناقص لا بقدر اطلع ولا انزل») — واتساب ويب صفحة سطح مكتب (أقل من حوالي 900 بكسل بتنقص)؛ بمكان الجوال
+// الضيق بتتصغّر لتدخل كلها (الباركود والمحادثات)، وبالنافذة الكبيرة بترجع لحجمها.
+const WA_MIN_W = 900;
+let waZoomLogged = '';
+function waFit(wc, width) {
+  try {
+    if (!wc || wc.isDestroyed()) return;
+    const z = width && width < WA_MIN_W ? Math.max(0.3, width / WA_MIN_W) : 1;
+    wc.setZoomFactor(z);
+    const sig = z.toFixed(2);
+    if (sig !== waZoomLogged) { waZoomLogged = sig; log('portal', `واتساب ويب: تكبير ${Math.round(z * 100)}% ليدخل بالمكان (عرض ${Math.round(width || 0)})`); }
+  } catch (x) { log('portal', 'واتساب ويب: ما قدرت أصغّر الصفحة — ' + (x && x.message || x)); }
+}
 const WA_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const tabs = new Map();          // key → BrowserWindow
 let activeKey = 'main';
@@ -50,6 +63,7 @@ function makeWin(key) {
     },
   });
   view.webContents.setUserAgent(isWa ? WA_UA : PHONE_UA);
+  if (isWa) view.webContents.on('dom-ready', () => { const e = embedded && embedded.key === key ? embedded.rect : null; waFit(view.webContents, e ? e.width : 0); });
   if (!isWa) { phoneView(view.webContents); view.webContents.on('dom-ready', () => { const e = embedded && embedded.key === key ? embedded.rect : null; phoneView(view.webContents, e && e.width); }); }
   holder.contentView.addChildView(view);
   const fit = () => { if (embedded && embedded.key === key) return; const [w, h] = holder.getContentSize(); view.setBounds({ x: 0, y: 0, width: w, height: h }); };
@@ -94,6 +108,7 @@ function embed(key, rect) {
   // صفحة شركة: شاشة جوال بتعبّي المكان (عرض 412 مكبّر لعرض المكان، وبطوله كله)
   let b = r;
   if (t.key !== 'whatsapp') phoneView(t.view.webContents, r.width);
+  else waFit(t.view.webContents, r.width);
   embedded.rect = b;
   t.view.setBounds(b);
   placeGlass();
@@ -105,7 +120,7 @@ function unembed(why) {
   const main = getMain();
   try { if (main && !main.isDestroyed() && t) main.contentView.removeChildView(t.view); } catch (x) {}
   try { if (glass && main && !main.isDestroyed()) main.contentView.removeChildView(glass); } catch (x) {}
-  if (t && !t.isDestroyed()) { t.holder.contentView.addChildView(t.view); embedded = null; t.fit(); if (t.key !== 'whatsapp') phoneView(t.view.webContents); }
+  if (t && !t.isDestroyed()) { t.holder.contentView.addChildView(t.view); embedded = null; t.fit(); if (t.key !== 'whatsapp') phoneView(t.view.webContents); else waFit(t.view.webContents, 0); }
   embedded = null;
   if (why) log('portal', `الصفحة الحية رجعت مخفية (${why})`);
 }

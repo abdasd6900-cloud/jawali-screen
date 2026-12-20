@@ -198,6 +198,16 @@ public class GuardService extends Service {
         }
         status = st.toString();
         G.store(c).edit().putString("status", status).apply();
+        // The state on the server too: when something in it changed (not the time / reason), or once an hour.
+        try {
+            JSONObject cmp = new JSONObject(status); cmp.remove("at"); cmp.remove("why");
+            String sig = cmp.toString();
+            long last = G.store(c).getLong("state_sent_at", 0);
+            if (!sig.equals(G.store(c).getString("state_sent", "")) || System.currentTimeMillis() - last > 3600_000L) {
+                G.store(c).edit().putString("state_sent", sig).putLong("state_sent_at", System.currentTimeMillis()).apply();
+                G.send(c, "guard-state", "حالة الحارس (" + why + ")", status);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static void putIf(Context c, String key, int v, String label, StringBuilder on) {
