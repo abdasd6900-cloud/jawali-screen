@@ -125,6 +125,15 @@ final class SelfAdb extends AbsAdbConnectionManager {
         return new String(b, "UTF-8");
     }
 
+    /** 21/12: ADB on port 5555 as well, so «شاشة جوالي» on the computer reaches the phone over Wi-Fi without the
+     *  cable. The phone's adb restarts once: every link drops for a few seconds and comes back. */
+    static String openPcPort(Context c) throws Exception {
+        SelfAdb l = get(c);
+        if (!l.isConnected() && !connect(c)) throw new IllegalStateException("الربط مع الجوال (التصحيح اللاسلكي) مش متصل");
+        byte[] b = drain(l.openStream("tcpip:5555"), 5000);
+        return new String(b, "UTF-8").trim();
+    }
+
     static String why(Throwable t) {
         Throwable r = t;
         while (r.getCause() != null && r.getCause() != r) r = r.getCause();

@@ -157,6 +157,9 @@ public class GuardService extends Service {
                 }
             }
 
+            // 2b) Owner 21/12 («توصيل الجوال عبر usb اله علاقه بمشكلة الاتصال»): the computer over Wi-Fi, not the cable.
+            if (linked) pcPort(c, st);
+
             // 3) the protected apps
             Apps.restoreAll(c, linked);
             JSONArray apps = new JSONArray();
@@ -225,6 +228,38 @@ public class GuardService extends Service {
                 G.send(c, "guard-state", "حالة الحارس (" + why + ")", status);
             }
         } catch (Throwable ignored) {}
+    }
+
+    /** ADB port 5555 for «شاشة جوالي» on the computer: only on a known network, never during the guard's own update,
+     *  at most once per boot (it restarts the phone's adb — Sahab's link drops a few seconds). Every decision logged. */
+    private void pcPort(Context c, JSONObject st) {
+        try {
+            String prop = SelfAdb.run(c, "getprop service.adb.tcp.port").trim();
+            st.put("pcPort", prop);
+            if ("5555".equals(prop)) {
+                if (!G.store(c).getBoolean("pc_port_ok", false)) { G.store(c).edit().putBoolean("pc_port_ok", true).apply(); G.log(c, "📶 منفذ الحاسوب (5555) مفتوح — شاشة جوالي بتتصل بالواي فاي بدون كابل"); }
+                return;
+            }
+            if (G.store(c).getBoolean("pc_port_ok", false)) { G.store(c).edit().putBoolean("pc_port_ok", false).apply(); G.log(c, "📶 منفذ الحاسوب انسكّر (غالباً إعادة تشغيل أو تصحيح USB انطفى)"); }
+            String ssid = G.ssid(c);
+            long boot = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime();
+            boolean triedThisBoot = Math.abs(G.store(c).getLong("pc_port_boot", 0) - boot) < 120_000L;
+            String skip = ssid.isEmpty() || !G.list(c, "trusted_ssid").contains(ssid) ? "الشبكة " + (ssid.isEmpty() ? "(اسمها مخفي)" : ssid) + " مش معروفة"
+                    : Updater.busy(c) ? "الحارس عم يتحدّث — بستنى لحد ما يخلص"
+                    : triedThisBoot ? "انفتح مرة من وقت آخر تشغيل للجوال وما ضل — ما بفتحه تاني لحد إعادة التشغيل (حتى ما يقطع ربط سحاب كل شوي)"
+                    : "";
+            if (!skip.isEmpty()) {
+                if (!skip.equals(G.store(c).getString("pc_port_skip", ""))) { G.store(c).edit().putString("pc_port_skip", skip).apply(); G.log(c, "📶 منفذ الحاسوب ما فتحته: " + skip); }
+                return;
+            }
+            G.store(c).edit().putLong("pc_port_boot", boot).remove("pc_port_skip").apply();
+            G.log(c, "📶 بفتح منفذ الحاسوب (5555) على شبكة " + ssid + " — ربط سحاب والحارس بينقطع ثواني وبيرجع لحاله");
+            String out = SelfAdb.openPcPort(c);
+            G.log(c, "📶 منفذ الحاسوب: " + (out.isEmpty() ? "انبعت الأمر" : out));
+        } catch (Throwable t) {
+            String w = SelfAdb.why(t);
+            if (!w.equals(G.store(c).getString("pc_port_err", ""))) { G.store(c).edit().putString("pc_port_err", w).apply(); G.log(c, "📶 منفذ الحاسوب: " + w); }
+        }
     }
 
     private static void putIf(Context c, String key, int v, String label, StringBuilder on) {
