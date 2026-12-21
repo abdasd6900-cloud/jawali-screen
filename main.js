@@ -300,6 +300,24 @@ app.whenReady().then(async () => {
       try { return safeStorage.decryptString(Buffer.from(v, 'base64')); } catch (x) { return null; }
     } });
   } catch (e) { logLine('queue', 'الطابور ما اشتغل: ' + (e && e.message || e)); }
+  // نافذة إعداد الطابور (Ctrl+Alt+Q) — تحفظ في الخزنة المشفّرة نفسها
+  try {
+    const decrypt = (k) => {
+      const v = screenVaultRead()[String(k)];
+      if (!v || !safeStorage.isEncryptionAvailable()) return null;
+      try { return safeStorage.decryptString(Buffer.from(v, 'base64')); } catch (x) { return null; }
+    };
+    require('./queue-settings').setup({
+      logFn: logLine,
+      loadSecret: decrypt,
+      saveSecret: (k, v) => {
+        if (!/^screen\./.test(k) || !safeStorage.isEncryptionAvailable()) throw new Error('الخزنة غير متاحة');
+        const all = screenVaultRead();
+        all[k] = safeStorage.encryptString(String(v)).toString('base64');
+        fs.writeFileSync(screenVaultFile(), JSON.stringify(all));
+      },
+    });
+  } catch (e) { logLine('queue', 'نافذة الإعداد ما اشتغلت: ' + (e && e.message || e)); }
   // (19/12) واتساب ويب على الحاسوب
   try { require('./whatsapp').setup({ logFn: logLine, sahabFn: () => sahabWin, portalMod: portal }); } catch (e) { logLine('whatsapp', 'واتساب ويب ما اشتغل: ' + (e && e.message || e)); }
   router.setup(logLine);
