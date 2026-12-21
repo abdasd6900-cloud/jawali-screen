@@ -38,7 +38,8 @@ const sendBtnJs = `document.querySelector('button[aria-label="Send"], button[ari
 async function sendOne(to, text) {
   const st = await state();
   if (!st.linked) return { ok: false, why: st.qr ? 'واتساب ويب مش مربوط — امسح الكود من «💬 واتساب»' : 'واتساب ويب لسا ما فتح' };
-  let digits = String(to).replace(/^wa:/, '').trim();
+  // (21/12 «⁦+972 59-771-2053⁩» من إشعار رقم مش محفوظ: علامات اتجاه الكتابة حوالين الرقم خلّته يتعامل معه كاسم)
+  let digits = String(to).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/^wa:/, '').trim();
   const isNum = /^\+?[\d\s-]{9,16}$/.test(digits);
   if (isNum) {
     digits = digits.replace(/\D/g, '');
@@ -61,18 +62,32 @@ async function sendOne(to, text) {
     const name = digits;
     const opened = await evalJs(`(async function(){
       var sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
-      var box = document.querySelector('#side div[contenteditable="true"], [aria-label="Search input textbox"], [aria-label="مربع نص إدخال البحث"]');
-      if (!box) return 'no-search';
-      box.focus(); document.execCommand('selectAll', false); document.execCommand('insertText', false, ${JSON.stringify(name)});
+      // (21/12 «ما لقيت مربع البحث» 60 مرة لاسم «عز الدين عواد…»: واتساب ويب غيّر مربع البحث) — أي مربع كتابة ظاهر
+      // بقائمة المحادثات (مش بالمحادثة نفسها)، input أو contenteditable.
+      var vis = function(e){ var r = e.getBoundingClientRect(); return r.width > 20 && r.height > 8; };
+      var cands = [].slice.call(document.querySelectorAll('#side input, #side [contenteditable="true"], #side [role="textbox"], [aria-label*="Search"], [aria-label*="بحث"], [title*="Search"], [title*="بحث"], input[type="text"]'))
+        .filter(function(e){ return vis(e) && !(e.closest && e.closest('#main, footer')) && (e.tagName === 'INPUT' || e.isContentEditable || e.getAttribute('role') === 'textbox'); });
+      var box = cands[0];
+      if (!box) {
+        var seen = [].slice.call(document.querySelectorAll('input, [contenteditable="true"], [role="textbox"]')).slice(0, 8).map(function(e){ return e.tagName + '[' + (e.getAttribute('aria-label') || e.getAttribute('title') || e.getAttribute('placeholder') || '') + ']' + (e.closest && e.closest('#side') ? '@side' : '') + (vis(e) ? '' : '(مخفي)'); }).join(' ، ');
+        return 'no-search|' + (seen || 'ولا مربع كتابة بالصفحة');
+      }
+      box.focus();
+      if (box.tagName === 'INPUT') {
+        var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(box, ${JSON.stringify(name)});
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      } else { document.execCommand('selectAll', false); document.execCommand('insertText', false, ${JSON.stringify(name)}); }
       for (var i = 0; i < 20; i++) {
         await sleep(400);
-        var hits = [].slice.call(document.querySelectorAll('#pane-side span[title]')).filter(function(s){ return (s.getAttribute('title') || '').trim() === ${JSON.stringify(name)}; });
+        var clean = function(t){ return String(t || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim(); };
+        var hits = [].slice.call(document.querySelectorAll('#pane-side span[title], #side span[title], [role="grid"] span[title], [role="listitem"] span[title]')).filter(function(s){ return clean(s.getAttribute('title')) === clean(${JSON.stringify(name)}); });
         if (hits.length) { var row = hits[0].closest('[role="listitem"], [role="row"], div[tabindex]') || hits[0];
           ['mousedown','mouseup','click'].forEach(function(t){ row.dispatchEvent(new MouseEvent(t, { bubbles: true })); }); return 'ok'; }
       }
       return 'not-found';
     })()`, 15000);
-    if (opened !== 'ok') return { ok: false, why: opened === 'not-found' ? `ما لقيت محادثة باسم «${name}»` : 'ما لقيت مربع البحث' };
+    if (opened !== 'ok') return { ok: false, why: opened === 'not-found' ? `ما لقيت محادثة باسم «${name}»` : `ما لقيت مربع البحث${String(opened || '').startsWith('no-search|') ? ' — اللي بالصفحة: ' + String(opened).slice(10, 300) : ''}` };
     await sleep(1200);
     const typed = await evalJs(`(function(){ var c = ${composeJs}; if (!c) return false; c.focus(); document.execCommand('insertText', false, ${JSON.stringify(text)}); return true; })()`);
     if (!typed) return { ok: false, why: 'ما لقيت مكان الكتابة بالمحادثة' };

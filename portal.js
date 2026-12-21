@@ -21,6 +21,18 @@ function phoneView(wc, width) {
 }
 // (20/12 «الباركود ناقص لا بقدر اطلع ولا انزل») — واتساب ويب صفحة سطح مكتب (أقل من حوالي 900 بكسل بتنقص)؛ بمكان الجوال
 // الضيق بتتصغّر لتدخل كلها (الباركود والمحادثات)، وبالنافذة الكبيرة بترجع لحجمها.
+/** نافذة لقدّام: من التصغير، ومن ورا نوافذ تانية (ويندوز ما بيقبل focus لحاله أحياناً). */
+function bringFront(w) {
+  try {
+    if (!w || w.isDestroyed()) return;
+    if (w.isMinimized()) w.restore();
+    w.show();
+    w.setAlwaysOnTop(true);
+    w.moveTop();
+    w.focus();
+    setTimeout(() => { try { if (!w.isDestroyed()) w.setAlwaysOnTop(false); } catch (_) {} }, 400);
+  } catch (x) { log('portal', 'ما قدرت أطلّع النافذة لقدّام: ' + (x && x.message || x)); }
+}
 const WA_MIN_W = 900;
 let waZoomLogged = '';
 function waFit(wc, width) {
@@ -74,7 +86,8 @@ function makeWin(key) {
   wc.setWindowOpenHandler(({ url }) => { if (isWa) { shell.openExternal(url).catch(() => {}); return { action: 'deny' }; } wc.loadURL(url); return { action: 'deny' }; });
   const t = {
     key, holder, view, webContents: wc, fit,
-    show() { unembed('نافذة كبيرة'); holder.show(); holder.focus(); },
+    // (21/12 «إعادة الضغط عليه لا يخرجه الى الواجهة»): نافذة مفتوحة ورا غيرها بتطلع لقدّام — من التصغير كمان.
+    show() { unembed('نافذة كبيرة'); bringFront(holder); },
     hide() { holder.hide(); },
     focus() { holder.focus(); },
     isDestroyed() { return holder.isDestroyed() || wc.isDestroyed(); },
@@ -189,12 +202,12 @@ function setup(logFn, mainFn) {
     const main = getMain();
     if (show && main && !main.isDestroyed() && main.isVisible() && !main.isMinimized()) {
       main.webContents.executeJavaScript(`window.__portalShowLive && window.__portalShowLive(${JSON.stringify(activeKey)})`).then((ok) => {
-        if (!ok) { w.show(); w.focus(); }
-      }).catch(() => { w.show(); w.focus(); });
+        if (!ok) bringFront(w);
+      }).catch(() => bringFront(w));
       log('portal', `عرض ${LABELS[activeKey] || activeKey} بشاشة جوالي`);
       return true;
     }
-    if (show) w.show(); else w.hide();
+    if (show) bringFront(w); else w.hide();
     return true;
   });
   ipcMain.handle('portal:tab', (e, key) => {
