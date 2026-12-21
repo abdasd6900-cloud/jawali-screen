@@ -292,6 +292,14 @@ app.whenReady().then(async () => {
   try { if (process.platform === 'win32') app.setAppUserModelId('net.sahabpos.jawali'); } catch (e) {}
   setupSession();
   portal.setup(logLine, () => win);
+  // طابور السيرفر — المرحلة الأولى: مراقبة فقط (لا يلتقط ولا ينفّذ)
+  try {
+    require('./queue').start({ logFn: logLine, getSecret: (k) => {
+      const v = screenVaultRead()[String(k)];
+      if (!v || !safeStorage.isEncryptionAvailable()) return null;
+      try { return safeStorage.decryptString(Buffer.from(v, 'base64')); } catch (x) { return null; }
+    } });
+  } catch (e) { logLine('queue', 'الطابور ما اشتغل: ' + (e && e.message || e)); }
   // (19/12) واتساب ويب على الحاسوب
   try { require('./whatsapp').setup({ logFn: logLine, sahabFn: () => sahabWin, portalMod: portal }); } catch (e) { logLine('whatsapp', 'واتساب ويب ما اشتغل: ' + (e && e.message || e)); }
   router.setup(logLine);
