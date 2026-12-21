@@ -159,6 +159,29 @@ ipcMain.handle('tcp:connect', (e, host, port) => new Promise(resolve => {
   sockets.set(id, s);
   setTimeout(() => { if (!done) { done = true; try { s.destroy(); } catch (x) {} resolve({ ok: false, error: 'انتهت مهلة الاتصال' }); } }, 8000);
 }));
+// 21/12 (owner: the cable kept dropping the phone's wireless link): the phone found on the network without the cable —
+// the guard opens ADB port 5555 on the phone (once per boot, on a known network); this looks for it on this computer's
+// own networks (each /24, 5555 only, 700 ms each, all at once). Only an address — the page still needs the phone's
+// approval of this computer's key, as over the cable.
+ipcMain.handle('adb:scan', async (e, port) => {
+  const os = require('os');
+  const p = port || 5555;
+  const bases = new Set();
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) {
+    if (a.family !== 'IPv4' && a.family !== 4) continue;
+    if (a.internal || !/^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address)) continue;
+    bases.add(a.address.split('.').slice(0, 3).join('.'));
+  }
+  const probe = (host) => new Promise(res => {
+    let done = false; const s = net.connect({ host, port: p });
+    const end = (ok) => { if (done) return; done = true; try { s.destroy(); } catch (x) {} res(ok ? host : null); };
+    s.on('connect', () => end(true)); s.on('error', () => end(false)); setTimeout(() => end(false), 700);
+  });
+  const hosts = [];
+  for (const b of bases) for (let i = 1; i < 255; i++) hosts.push(b + '.' + i);
+  const found = (await Promise.all(hosts.map(probe))).filter(Boolean);
+  return { ok: true, nets: [...bases], found };
+});
 ipcMain.handle('tcp:write', (e, id, bytes) => { const s = sockets.get(id); if (s) s.write(Buffer.from(bytes)); });
 ipcMain.handle('tcp:close', (e, id) => { const s = sockets.get(id); if (s) { try { s.destroy(); } catch (x) {} sockets.delete(id); } });
 

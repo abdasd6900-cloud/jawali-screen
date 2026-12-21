@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('jawaliDesktop', {
   vaultSet: (k, v) => ipcRenderer.invoke('jd:vaultSet', k, v),
   // اتصال شبكي خام بالجوال (ADB على TCP) للواي فاي بدون كابل
   tcpConnect: (host, port) => ipcRenderer.invoke('tcp:connect', host, port),
+  adbScan: (port) => ipcRenderer.invoke('adb:scan', port),
   tcpWrite: (id, bytes) => ipcRenderer.invoke('tcp:write', id, bytes),
   tcpClose: (id) => ipcRenderer.invoke('tcp:close', id),
   onTcpData: (cb) => ipcRenderer.on('tcp:data', (e, id, bytes) => cb(id, bytes)),

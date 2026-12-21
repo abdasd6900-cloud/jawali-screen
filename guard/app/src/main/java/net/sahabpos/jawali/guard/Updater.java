@@ -26,6 +26,9 @@ final class Updater {
     private static boolean running = false;
     private static boolean startedFresh = true;
 
+    /** 21/12: an update is downloading or installing — nothing may restart the phone's adb now (it killed one). */
+    static boolean busy(Context c) { return running || !G.store(c).getString("upd_want", "").isEmpty(); }
+
     /** Called by the guard's minute check. */
     static void check(Context c, boolean linked) {
         try {
@@ -35,7 +38,14 @@ final class Updater {
             if (!want.isEmpty()) {
                 String mine = sha(new File(c.getApplicationInfo().sourceDir));
                 if (want.equals(mine)) G.log(c, "✅ الحارس تحدّث لحاله للنسخة الجديدة (" + version(c) + ")");
-                else if (now - G.store(c).getLong("upd_at", 0) > 5 * 60_000L) G.log(c, "⚠️ تحديث الحارس ما دخل — النسخة المثبتة لسا القديمة (" + version(c) + ")");
+                else if (now - G.store(c).getLong("upd_at", 0) > 5 * 60_000L) {
+                    // 21/12: why it didn't go in (pm's own answer), and another try in 15 minutes instead of 6 hours.
+                    String why = "";
+                    try { why = SelfAdb.run(c, "cat /data/local/tmp/guard-update.txt 2>&1").trim(); } catch (Throwable t) { why = "ما قدرت أقرا الجواب: " + SelfAdb.why(t); }
+                    if (why.isEmpty()) why = "ما في جواب من التثبيت (غالباً انقطع قبل ما يخلص)";
+                    G.log(c, "⚠️ تحديث الحارس ما دخل — النسخة المثبتة لسا القديمة (" + version(c) + "). السبب: " + (why.length() > 200 ? why.substring(0, 200) : why) + " — بجرّب كمان 15 دقيقة");
+                    G.store(c).edit().putLong("upd_check_at", now - 6 * 3600_000L + 15 * 60_000L).apply();
+                }
                 else return;   // still installing
                 G.store(c).edit().remove("upd_want").apply();
             }
