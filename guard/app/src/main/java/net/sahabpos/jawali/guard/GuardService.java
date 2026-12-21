@@ -166,6 +166,7 @@ public class GuardService extends Service {
                 selfBattery(c);
                 if (samsung) Samsung.check(c);
             }
+            Updater.check(c, linked);
             st.put("autoBlocker", samsung ? Samsung.state(c) : "مش سامسونج");
             st.put("advancedProtection", samsung ? Samsung.advancedProtection(c) : "مش سامسونج");
             st.put("playProtect", G.global(c, "package_verifier_enable", 1) == 1);
