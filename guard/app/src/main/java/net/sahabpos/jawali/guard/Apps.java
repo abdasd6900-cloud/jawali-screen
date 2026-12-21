@@ -100,6 +100,7 @@ final class Apps {
         List<String> done = new ArrayList<>(), failed = new ArrayList<>();
         // 1) services (the guard may write these itself)
         fixServices(c, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, s.optJSONArray("a11y"), "إمكانية الوصول", linked, done, failed);
+        if (linked) restartCrashed(c, s.optJSONArray("a11y"), done, failed);
         fixServices(c, "enabled_notification_listeners", s.optJSONArray("notif"), "الوصول للإشعارات", linked, done, failed);
         if (linked) {
             // 2) permissions
@@ -129,6 +130,44 @@ final class Apps {
         }
         if (!done.isEmpty()) G.log(c, "✅ رجّعت لـ" + label(c, pkg) + ": " + String.join("، ", done));
         if (!failed.isEmpty()) G.alert(c, 300 + Math.abs(pkg.hashCode() % 100), "⚠️ صلاحيات " + label(c, pkg), "ما قدرت أرجّع: " + String.join("، ", failed));
+    }
+
+    /**
+     * Owner 21/12 (Redmi Note 8: «سحاب — إرسال واتساب تلقائي» was «معطّلة» — on in the settings but not running, after
+     * the app stopped — and the WhatsApp messages waited): an accessibility service Android lists as crashed is turned
+     * off and on again (that is what brings it back), written to the log.
+     */
+    private static void restartCrashed(Context c, JSONArray want, List<String> done, List<String> failed) {
+        if (want == null || want.length() == 0 || !G.canWriteSecure(c)) return;
+        try {
+            String d = SelfAdb.run(c, "dumpsys accessibility 2>/dev/null");
+            int i0 = d.indexOf("Crashed services:");
+            if (i0 < 0) return;
+            int i1 = d.indexOf('}', i0);
+            String crashed = d.substring(i0, i1 > i0 ? i1 + 1 : Math.min(d.length(), i0 + 600));
+            for (int i = 0; i < want.length(); i++) {
+                String comp = want.getString(i);
+                String pkg = comp.substring(0, comp.indexOf('/'));
+                String cls = comp.substring(comp.lastIndexOf('.') + 1);
+                if (!crashed.contains(pkg) || !crashed.contains(cls)) continue;
+                String cur = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+                LinkedHashSet<String> on = new LinkedHashSet<>();
+                if (cur != null) for (String x : cur.split(":")) if (!x.isEmpty()) on.add(x);
+                LinkedHashSet<String> off = new LinkedHashSet<>(on); off.remove(comp);
+                Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, String.join(":", off));
+                Thread.sleep(1500);
+                on.add(comp);
+                Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, String.join(":", on));
+                Settings.Secure.putInt(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+                Thread.sleep(2500);
+                String d2 = SelfAdb.run(c, "dumpsys accessibility 2>/dev/null");
+                int j0 = d2.indexOf("Crashed services:");
+                int j1 = j0 < 0 ? -1 : d2.indexOf('}', j0);
+                boolean still = j0 >= 0 && d2.substring(j0, j1 > j0 ? j1 + 1 : Math.min(d2.length(), j0 + 600)).contains(cls);
+                if (still) failed.add("إمكانية الوصول «" + cls + "» معطّلة وما رجعت بعد الإطفاء والتشغيل");
+                else done.add("إمكانية الوصول «" + cls + "» (كانت معطّلة — طفّيتها وشغّلتها)");
+            }
+        } catch (Throwable t) { failed.add("فحص إمكانية الوصول المعطّلة: " + SelfAdb.why(t)); }
     }
 
     /** One of the app's services (accessibility / notifications) that went off: back on. */
