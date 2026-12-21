@@ -48,16 +48,32 @@ final class PortScan {
     interface Try { boolean at(int port) throws Exception; }
 
     /** Tries a connection on each port (each at most ms milliseconds); the first that works, or -1. */
-    static int first(List<Integer> ports, Try t, long ms) {
+    static int first(List<Integer> ports, Try t, long ms) { return first(ports, t, ms, null); }
+
+    /** Like first(), and each port's refusal written to errs as «port: reason» (21/12: «وولا وحدة قبلت» said no why). */
+    static int first(List<Integer> ports, Try t, long ms, List<String> errs) {
         for (int p : ports) {
             final int port = p;
             ExecutorService one = Executors.newSingleThreadExecutor();
             try {
                 Future<Boolean> f = one.submit(() -> t.at(port));
                 if (Boolean.TRUE.equals(f.get(ms, TimeUnit.MILLISECONDS))) return port;
-            } catch (Throwable ignored) { /* not this one */ }
+                if (errs != null) errs.add(port + ": ما قبل");
+            } catch (java.util.concurrent.TimeoutException te) {
+                if (errs != null) errs.add(port + ": ما جاوب خلال " + (ms / 1000) + "ث");
+            } catch (Throwable e) {
+                Throwable c = e instanceof java.util.concurrent.ExecutionException && e.getCause() != null ? e.getCause() : e;
+                String m = c.getClass().getSimpleName() + (c.getMessage() != null ? " " + c.getMessage() : "");
+                if (errs != null) errs.add(port + ": " + (m.length() > 160 ? m.substring(0, 160) : m));
+            }
             finally { one.shutdownNow(); }
         }
         return -1;
+    }
+
+    /** A refusal that means «this phone does not know our key» (the pairing was deleted / never made). */
+    static boolean notPaired(List<String> errs) {
+        for (String e : errs) if (e.contains("CERTIFICATE_UNKNOWN") || e.contains("certificate_unknown") || e.contains("CERTIFICATE_REQUIRED")) return true;
+        return false;
     }
 }

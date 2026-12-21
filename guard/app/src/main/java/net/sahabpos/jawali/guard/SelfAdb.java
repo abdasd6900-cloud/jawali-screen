@@ -87,9 +87,10 @@ final class SelfAdb extends AbsAdbConnectionManager {
                 java.util.List<Integer> open = scanAgo < 180_000L ? null : PortScan.open(PortScan.FROM, PortScan.TO, 12);
                 if (open != null) G.store(c).edit().putLong("scan_at", System.currentTimeMillis()).apply();
                 else open = new java.util.ArrayList<>();
-            int p = PortScan.first(open, q -> l.connect("127.0.0.1", q), 8000);
+            java.util.List<String> errs = new java.util.ArrayList<>();
+            int p = PortScan.first(open, q -> l.connect("127.0.0.1", q), 8000, errs);
             if (p > 0) { found(c, p, "فحص المنافذ"); return true; }
-            String err = "الإعلان (mDNS): " + (mdnsErr.isEmpty() ? "ما جاوب خلال 6 ثواني" : mdnsErr) + " — فحص المنافذ: " + (scanAgo < 180_000L ? "انعمل قبل أقل من 3 دقايق، بستنى" : open.isEmpty() ? "ولا منفذ مفتوح" : "مفتوحة " + open + " وولا وحدة قبلت");
+            String err = "الإعلان (mDNS): " + (mdnsErr.isEmpty() ? "ما جاوب خلال 6 ثواني" : mdnsErr) + " — فحص المنافذ: " + (scanAgo < 180_000L ? "انعمل قبل أقل من 3 دقايق، بستنى" : open.isEmpty() ? "ولا منفذ مفتوح" : "مفتوحة " + open + " وولا وحدة قبلت: " + errs) + (PortScan.notPaired(errs) ? " — الجوال رفض مفتاح الحارس: لازم إقران جديد" : "");
             G.store(c).edit().putString("adb_err", err).apply();
             return false;
         } catch (Throwable t) {

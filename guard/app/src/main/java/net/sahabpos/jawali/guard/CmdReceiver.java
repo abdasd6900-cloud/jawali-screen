@@ -25,7 +25,7 @@ public class CmdReceiver extends BroadcastReceiver {
                     case "protect": if (pkg != null) for (String p : pkg.split(",")) Apps.protect(c, p.trim()); break;
                     case "unprotect": if (pkg != null) for (String p : pkg.split(",")) Apps.unprotect(c, p.trim()); break;
                     case "pair": Jobs.want(c, Jobs.PAIR); break;
-                    case "autoblocker": Jobs.want(c, Jobs.AUTO_BLOCKER); break;
+                    case "autoblocker": if ("samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER)) Jobs.want(c, Jobs.AUTO_BLOCKER); else G.log(c, "الحظر التلقائي بجوالات سامسونج بس — ما في إشي أطفيه هون"); break;
                     case "trust_ssid": {
                         String s = i.getStringExtra("ssid");
                         if (s == null || s.isEmpty()) s = G.ssid(c);

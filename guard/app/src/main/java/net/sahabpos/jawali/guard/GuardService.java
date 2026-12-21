@@ -155,12 +155,20 @@ public class GuardService extends Service {
             st.put("apps", apps);
 
             // 4) the guard itself never put to sleep; Samsung's checks
+            // Owner 21/12 (Xiaomi: the guard kept opening the screen for «إطفاء الحظر التلقائي», a Samsung-only setting,
+            // and failed 3 times): Samsung's checks only on a Samsung phone; on any other the job is dropped (logged once).
+            boolean samsung = "samsung".equalsIgnoreCase(Build.MANUFACTURER);
+            if (!samsung && Jobs.pending(c).contains(Jobs.AUTO_BLOCKER)) {
+                G.listRemove(c, "jobs", Jobs.AUTO_BLOCKER);
+                G.log(c, "شلت مهمة «إطفاء الحظر التلقائي» — هالإعداد بجوالات سامسونج بس، وهاد " + Build.MANUFACTURER);
+            }
             if (linked) {
                 selfBattery(c);
-                Samsung.check(c);
+                if (samsung) Samsung.check(c);
             }
-            st.put("autoBlocker", Samsung.state(c));
-            st.put("advancedProtection", Samsung.advancedProtection(c));
+            Updater.check(c, linked);
+            st.put("autoBlocker", samsung ? Samsung.state(c) : "مش سامسونج");
+            st.put("advancedProtection", samsung ? Samsung.advancedProtection(c) : "مش سامسونج");
             st.put("playProtect", G.global(c, "package_verifier_enable", 1) == 1);
             st.put("trustedComputers", new JSONArray(G.list(c, "trusted_fp")));
             st.put("trustedNetworks", new JSONArray(G.list(c, "trusted_ssid")));
