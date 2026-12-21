@@ -147,6 +147,15 @@ public class GuardService extends Service {
             // Owner 20/12 (installed on the phone itself, without the computer): once its own link works it gives itself
             // what the computer would have given — the right to change settings, its accessibility, its battery exemption.
             if (linked) selfRights(c);
+            // Owner 21/12 («انا سمحت سابقا وهلا التصحيح متصل» — allowed while the network's name was hidden, so it was
+            // never learnt): linked over wireless debugging on a network = the owner allowed it there → known from now on.
+            if (linked) {
+                String ssidNow = G.ssid(c);
+                if (!ssidNow.isEmpty() && !G.list(c, "trusted_ssid").contains(ssidNow)) {
+                    G.listAdd(c, "trusted_ssid", ssidNow);
+                    G.log(c, "حفظت شبكة " + ssidNow + " كشبكة معروفة للتصحيح اللاسلكي — الربط شغّال عليها، يعني سمحت عليها قبل");
+                }
+            }
 
             // 3) the protected apps
             Apps.restoreAll(c, linked);
