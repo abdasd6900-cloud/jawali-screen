@@ -1,4 +1,4 @@
-// طابور السيرفر (portal_jobs) — المرحلة الأولى: مراقبة فقط.
+// طابور السيرفر (work_queue، kind=portal) — المرحلة الأولى: مراقبة فقط.
 // ما يفعله: يقرأ المهام المعلّقة كل دقيقة ويسجّلها في سجل البرنامج.
 // ما لا يفعله: لا يلتقط أي مهمة، ولا يغيّر أي سطر في السيرفر، ولا ينفّذ شيئاً.
 // المرحلة الثالثة (التنفيذ) معطّلة: MODE يبقى 'observe' حتى تنجح المرحلة الثانية على الحاسوب.
@@ -18,7 +18,7 @@ function start({ logFn, getSecret }) {
 
   const tick = async () => {
     try {
-      const q = `${base}/rest/v1/portal_jobs?select=id,created_at,status,request&status=eq.pending&order=created_at.asc&limit=50`;
+      const q = `${base}/rest/v1/work_queue?select=id,created_at,status,request&kind=eq.portal&status=eq.pending&order=created_at.asc&limit=50`;
       const r = await fetch(q, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: 'no-store' });
       if (!r.ok) { logFn('queue', `الطابور: ردّ السيرفر ${r.status} — لا تغيير`); return; }
       const rows = await r.json();
