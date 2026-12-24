@@ -35,10 +35,14 @@ function logLine(place, msg) {
   // (19/12) آخر 5 أسطر بملف «run.json»: إذا البرنامج طاح فجأة، الفتحة الجاية بتكتب بالسجل شو كان آخر إشي صار.
   try { runState.last = [...(runState.last || []), `${new Date().toISOString().slice(11, 19)} [${place}] ${String(msg).slice(0, 160)}`].slice(-5); saveRun(); } catch (e) {}
 }
-function openSahab() {
-  if (sahabWin && !sahabWin.isDestroyed()) { if (sahabWin.isMinimized()) sahabWin.restore(); sahabWin.show(); sahabWin.focus(); return; }
+// 24/12: نافذة سحاب هي التي تنفّذ الطابور على الحاسوب. تبقى شغّالة (مخفية) طالما البرنامج مفتوح.
+function sahabAlive() {
+  return !!sahabWin && !sahabWin.isDestroyed() && !sahabWin.webContents.isCrashed();
+}
+function openSahab(opts = {}) {
+  if (sahabWin && !sahabWin.isDestroyed()) { if (opts.hidden) return; if (sahabWin.isMinimized()) sahabWin.restore(); sahabWin.show(); sahabWin.focus(); return; }
   sahabWin = new BrowserWindow({
-    width: 1280, height: 860, title: 'سحاب — v' + app.getVersion(), icon: __dirname + '/build/icon.png', autoHideMenuBar: true,
+    width: 1280, height: 860, title: 'سحاب — v' + app.getVersion(), icon: __dirname + '/build/icon.png', autoHideMenuBar: true, show: !opts.hidden,
     webPreferences: { preload: __dirname + '/preload-sahab.js', contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   sahabWin.on('page-title-updated', (e) => e.preventDefault());
@@ -51,6 +55,16 @@ function openSahab() {
   // إغلاق نافذة سحاب يخفيها فقط: المحرك يضل يستلم طلبات الشحن من الحاسوب والمتجر
   sahabWin.on('close', (e) => { if (!app.isQuitting) { e.preventDefault(); sahabWin.hide(); } });
   sahabWin.webContents.on('render-process-gone', (e, d) => { logLine('sahab', 'صفحة سحاب توقفت: ' + d.reason); setTimeout(() => { try { sahabWin.reload(); } catch (x) {} }, 3000); });
+  // 24/12: تحميل فاشل (انقطاع الإنترنت مثلاً) يُعاد بعد 10 ثوانٍ بدل أن تبقى الصفحة فارغة.
+  sahabWin.webContents.on('did-fail-load', (e, code, desc, url, isMain) => {
+    if (!isMain || code === -3) return;
+    logLine('sahab', `تحميل سحاب فشل (${code} ${desc}) — يُعاد بعد 10 ثوانٍ`);
+    setTimeout(() => { try { if (sahabWin && !sahabWin.isDestroyed()) sahabWin.loadURL(SAHAB_URL, { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' }); } catch (x) {} }, 10000);
+  });
+  // نافذة مدمّرة أو صفحة معطوبة: تُعاد مخفية بالتحقق كل دقيقة.
+  if (!openSahab._watch) {
+    openSahab._watch = setInterval(() => { if (!app.isQuitting && !sahabAlive()) { logLine('sahab', 'نافذة سحاب غير شغّالة — تُعاد مخفية'); if (sahabWin && !sahabWin.isDestroyed()) { try { sahabWin.reload(); } catch (x) {} } else openSahab({ hidden: true }); } }, 60000);
+  }
 }
 
 function isAdb(d) {
@@ -317,7 +331,7 @@ app.whenReady().then(async () => {
   portal.setup(logLine, () => win);
   // طابور السيرفر — المرحلة الأولى: مراقبة فقط (لا يلتقط ولا ينفّذ)
   try {
-    require('./queue').start({ logFn: logLine, getSecret: (k) => {
+    require('./queue').start({ logFn: logLine, getSahabAlive: sahabAlive, getSecret: (k) => {
       const v = screenVaultRead()[String(k)];
       if (!v || !safeStorage.isEncryptionAvailable()) return null;
       try { return safeStorage.decryptString(Buffer.from(v, 'base64')); } catch (x) { return null; }
