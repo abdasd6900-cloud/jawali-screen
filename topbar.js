@@ -22,6 +22,7 @@ function place() {
     if (rc) {
       const dip = screen.screenToDipRect(bar, { x: rc.left, y: rc.top, width: rc.right - rc.left, height: rc.bottom - rc.top });
       bar.setBounds(dip);
+      logActual('after-dock');
       if (handlersLog) handlersLog(`placement: scale=${d.scaleFactor} display=${JSON.stringify(d.bounds)} work=${JSON.stringify(d.workArea)} phys=${JSON.stringify(phys)} appbarRc=${JSON.stringify(rc)} dip=${JSON.stringify(dip)}`);
       followResults();
       return;
@@ -29,7 +30,16 @@ function place() {
   }
   if (handlersLog) handlersLog(`placement (unpinned or docking failed): display=${JSON.stringify(d.bounds)} work=${JSON.stringify(d.workArea)} target=${JSON.stringify(target)}`);
   bar.setBounds(target);
+  logActual('after-fallback');
   followResults();
+}
+// تسجيل الموضع الفعلي للنافذة بعد التثبيت، لمعرفة إن كانت ويندوز تنقلها
+function logActual(tag) {
+  if (!handlersLog || !bar || bar.isDestroyed()) return;
+  const b = bar.getBounds();
+  const p = screen.dipToScreenRect(bar, b);
+  handlersLog(`actual(${tag}): dip=${JSON.stringify(b)} phys=${JSON.stringify(p)}`);
+  setTimeout(() => { if (bar && !bar.isDestroyed() && handlersLog) { const b2 = bar.getBounds(); handlersLog(`actual(${tag}+1s): dip=${JSON.stringify(b2)}`); } }, 1000);
 }
 function open(opts) {
   const d = screen.getPrimaryDisplay();
@@ -43,7 +53,7 @@ function open(opts) {
   bar.loadFile(path.join(__dirname, 'topbar.html'));
   bar.once('ready-to-show', () => { place(); bar.show(); });
   // عائم: عند السحب يُختار الحافة الأقرب عند التثبيت
-  bar.on('moved', () => { if (!pinned) edge = edgeOf(bar.getBounds()); followResults(); });
+  bar.on('moved', () => { logActual('moved'); if (!pinned) edge = edgeOf(bar.getBounds()); followResults(); });
   bar.on('blur', () => setTimeout(() => { if (!results || results.isDestroyed() || !results.isFocused()) hideResults(); }, 150));
   bar.on('close', () => { try { appbar.undock(bar); } catch (e) {} });
   return bar;
