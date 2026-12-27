@@ -27,6 +27,8 @@
       "topbar.js",
       "topbar.html",
       "preload-topbar.js",
+      "results.html",
+      "preload-results.js",
       "package.json",
       "build/icon.png",
       "build/logos/sky.png",

@@ -45,9 +45,18 @@
   window.bar.onPinState(on => pin.setAttribute('aria-pressed', String(on)));
 </script>
 <script>
-  document.getElementById('q').addEventListener('keydown', (e) => {
+  const qEl = document.getElementById('q');
+  let qTimer = null;
+  qEl.addEventListener('input', () => {
+    clearTimeout(qTimer);
+    const v = qEl.value.trim();
+    if (v.length < 2) { window.bar.hideResults(); return; }
+    qTimer = setTimeout(() => window.bar.preview(v), 250);
+  });
+  qEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { window.bar.hideResults(); return; }
     if (e.key !== 'Enter') return;
-    const v = e.target.value.trim();
+    const v = qEl.value.trim();
     if (v) window.bar.search(v);
   });
 </script>

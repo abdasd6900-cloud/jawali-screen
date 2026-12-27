@@ -383,7 +383,14 @@ app.whenReady().then(async () => {
   createWindow();
   // الشريط العلوي: البرنامج كله من هنا (سحاب، واتساب، الشركات بنفس النافذة الكبيرة الحالية)
   const COMPANY_KEYS = { sky: 'sky', layan: 'layan', aloha: 'aloha', areen: 'areen', quickline: 'quickline' };
-  topbar.init({ search: (text) => {
+  topbar.init({ preview: async (text) => {
+    try {
+      if (!sahabAlive()) openSahab({ hidden: true });
+      const raw = await sahabWin.webContents.executeJavaScript(`(window.__barSearch ? window.__barSearch(${JSON.stringify(text)}) : null)`, true);
+      if (raw == null) { logLine('bar', 'سحاب لم يجهز نتائج البحث بعد'); return null; }
+      return JSON.parse(raw);
+    } catch (e) { logLine('bar', 'تعذّر جلب نتائج البحث من سحاب: ' + (e && e.message)); return null; }
+  }, search: (text) => {
     try {
       const url = SAHAB_URL.replace(/\/$/, '') + '/pos-telecom?q=' + encodeURIComponent(text);
       if (!sahabAlive()) openSahab({ hidden: true });

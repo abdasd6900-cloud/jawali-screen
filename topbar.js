@@ -45,10 +45,44 @@ function togglePin() {
   if (bar && !bar.isDestroyed()) bar.webContents.send('bar:pinState', pinned);
   return pinned;
 }
+// نتائج البحث: نافذة صغيرة تحت حقل البحث، تُفتح عند الكتابة وتُغلق عند الاختيار أو Esc.
+let results = null;
+function showResults(items) {
+  if (!bar || bar.isDestroyed()) return;
+  const b = bar.getBounds();
+  const w = 420, h = Math.min(420, 16 + items.length * 52 + 8);
+  const x = Math.round(b.x + b.width / 2 - w / 2);
+  const y = b.y + b.height + 2;
+  if (!results || results.isDestroyed()) {
+    results = new BrowserWindow({
+      width: w, height: h, x, y, frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, show: false,
+      backgroundColor: '#FFFFFF',
+      webPreferences: { preload: path.join(__dirname, 'preload-results.js'), contextIsolation: true, nodeIntegration: false },
+    });
+    results.loadFile(path.join(__dirname, 'results.html'));
+    results.on('blur', () => hideResults());
+  }
+  results.setBounds({ x, y, width: w, height: h });
+  const send = () => results.webContents.send('results:items', items);
+  if (results.webContents.isLoading()) results.webContents.once('did-finish-load', send); else send();
+  results.showInactive();
+}
+function hideResults() {
+  if (results && !results.isDestroyed()) results.hide();
+}
 function init(handlers) {
   ipcMain.handle('bar:open', (e, key) => { handlers.open(String(key)); return true; });
+  ipcMain.handle('bar:preview', async (e, text) => {
+    const items = await handlers.preview(String(text || '').slice(0, 80));
+    if (items == null) { showResults([{ kind: 'info', title: 'سحاب ما جهز بعد', sub: 'افتح سحاب وأعد المحاولة', q: '' }]); return true; }
+    if (!items.length) { hideResults(); return true; }
+    showResults(items);
+    return true;
+  });
+  ipcMain.handle('bar:hideResults', () => { hideResults(); return true; });
+  ipcMain.handle('bar:pick', (e, q) => { hideResults(); if (q) handlers.search(String(q).slice(0, 80)); return true; });
   ipcMain.handle('bar:togglePin', () => togglePin());
   ipcMain.handle('bar:search', (e, text) => { handlers.search(String(text || '').slice(0, 80)); return true; });
   return open();
 }
-module.exports = { init, togglePin, place, get bar() { return bar; } };
+module.exports = { init, togglePin, place, hideResults, get bar() { return bar; } };

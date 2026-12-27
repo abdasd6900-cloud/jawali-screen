@@ -3,5 +3,7 @@ contextBridge.exposeInMainWorld('bar', {
   open: (key) => ipcRenderer.invoke('bar:open', key),
   togglePin: () => ipcRenderer.invoke('bar:togglePin'),
   search: (text) => ipcRenderer.invoke('bar:search', text),
+  preview: (text) => ipcRenderer.invoke('bar:preview', text),
+  hideResults: () => ipcRenderer.invoke('bar:hideResults'),
   onPinState: (fn) => ipcRenderer.on('bar:pinState', (_e, on) => fn(!!on)),
 });
