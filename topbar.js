@@ -22,7 +22,10 @@ function place() {
     if (rc) {
       const dip = screen.screenToDipRect(bar, { x: rc.left, y: rc.top, width: rc.right - rc.left, height: rc.bottom - rc.top });
       bar.setBounds(dip);
-      logActual('after-dock');
+      logActual('after-setBounds');
+      bar.setPosition(dip.x, dip.y);
+      bar.setSize(dip.width, dip.height);
+      logActual('after-setPosition');
       if (handlersLog) handlersLog(`placement: scale=${d.scaleFactor} display=${JSON.stringify(d.bounds)} work=${JSON.stringify(d.workArea)} phys=${JSON.stringify(phys)} appbarRc=${JSON.stringify(rc)} dip=${JSON.stringify(dip)}`);
       followResults();
       return;
@@ -45,7 +48,7 @@ function open(opts) {
   const d = screen.getPrimaryDisplay();
   bar = new BrowserWindow({
     width: d.bounds.width, height: BAR_H, x: d.bounds.x, y: d.workArea.y,
-    frame: false, resizable: false, maximizable: false, minimizable: false, skipTaskbar: true, alwaysOnTop: true,
+    frame: false, thickFrame: false, resizable: false, maximizable: false, minimizable: false, skipTaskbar: true, alwaysOnTop: true,
     title: 'سحاب — الشريط', backgroundColor: '#FAF6EC', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload-topbar.js'), contextIsolation: true, nodeIntegration: false },
   });
