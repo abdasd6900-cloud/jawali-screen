@@ -7,5 +7,7 @@ contextBridge.exposeInMainWorld('bar', {
   hideResults: () => ipcRenderer.invoke('bar:hideResults'),
   devices: () => ipcRenderer.invoke('bar:devices'),
   setPrimary: (id, pc) => ipcRenderer.invoke('bar:setPrimary', id, pc),
+  devMenu: (items, anchorLeft) => ipcRenderer.invoke('bar:devMenu', items, anchorLeft),
+  onDevChosen: (fn) => ipcRenderer.on('bar:devChosen', (_e, i) => fn(Number(i))),
   onPinState: (fn) => ipcRenderer.on('bar:pinState', (_e, on) => fn(!!on)),
 });

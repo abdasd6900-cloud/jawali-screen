@@ -51,7 +51,7 @@
   <button class="btn logo" data-open="aloha" title="ألوها: متصل"><img src="build/logos/aloha.png" alt="ألوها"><span class="dot g"></span></button>
   <button class="btn logo" data-open="areen" title="أرين: مطفي"><img src="build/logos/arin.png" alt="أرين"><span class="dot"></span></button>
   <button class="btn logo" data-open="quickline" title="كويك لاين: مطفي"><img src="build/logos/quickline.png" alt="كويك لاين"><span class="dot"></span></button>
-  <div class="devs" id="devs"><button class="devbtn" id="devBtn" aria-haspopup="listbox" aria-expanded="false">الأساسي: …</button><div class="devlist" id="devList" hidden></div></div>
+  <div class="devs" id="devs"><button class="devbtn" id="devBtn" aria-haspopup="listbox" aria-expanded="false">الأساسي: …</button></div>
   <button class="btn pin" id="pin" aria-pressed="true" title="تثبيت الشريط">📌</button>
 </div>
 <script>
@@ -61,31 +61,23 @@
   window.bar.onPinState(on => pin.setAttribute('aria-pressed', String(on)));
 </script>
 <script>
-  const devsEl = document.getElementById('devs');
   const devBtn = document.getElementById('devBtn');
-  const devList = document.getElementById('devList');
-  const DOT = { ok: '#2F855A', sleep: '#D97706', gone: '#DC2626', off: '#94A3B8', none: '#94A3B8' };
   let devItems = [];
-  function esc(x){ return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-  function setMenu(open){ devList.hidden = !open; devBtn.setAttribute('aria-expanded', String(open)); }
   async function refreshDevices(){
     const list = await window.bar.devices();
     devItems = Array.isArray(list) ? list : [];
     const main = devItems.find(d => d.main);
     devBtn.textContent = 'الأساسي: ' + (main ? main.name : 'لا يوجد');
-    devList.innerHTML = devItems.map((d, i) => '<button class="devopt'+(d.main?' cur':'')+'" data-i="'+i+'"><i style="width:8px;height:8px;border-radius:50%;background:'+(DOT[d.kind]||DOT.none)+';display:inline-block"></i>'+esc(d.name)+'<span class="st">'+esc(d.state)+'</span></button>').join('') || '<div class="devopt">لا توجد أجهزة</div>';
-    devList.querySelectorAll('button.devopt').forEach((b) => b.addEventListener('click', async () => {
-      setMenu(false);
-      const d = devItems[Number(b.dataset.i)];
-      if (!d || d.main) return;
-      if (!window.confirm('تحويل «' + d.name + '» إلى الجهاز الأساسي؟ سيرد هو على الزبائن من الآن.')) return;
-      const r = await window.bar.setPrimary(d.id, !!d.pc);
-      if (r !== 'ok') window.alert('ما قدرت أحوّل الجهاز. التفاصيل في السجل.');
-      refreshDevices();
-    }));
   }
-  devBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(devList.hidden); });
-  document.addEventListener('click', (e) => { if (!devsEl.contains(e.target)) setMenu(false); });
+  devBtn.addEventListener('click', (e) => { e.stopPropagation(); window.bar.devMenu(devItems, devBtn.getBoundingClientRect().left); });
+  window.bar.onDevChosen(async (i) => {
+    const d = devItems[i];
+    if (!d || d.main) return;
+    if (!window.confirm('تحويل «' + d.name + '» إلى الجهاز الأساسي؟ سيرد هو على الزبائن من الآن.')) return;
+    const r = await window.bar.setPrimary(d.id, !!d.pc);
+    if (r !== 'ok') window.alert('ما قدرت أحوّل الجهاز. التفاصيل في السجل.');
+    refreshDevices();
+  });
   refreshDevices(); setInterval(refreshDevices, 30000);
   const qEl = document.getElementById('q');
   let qTimer = null;

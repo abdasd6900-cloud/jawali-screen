@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>سحاب — الأجهزة</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:#FFFFFF;color:#14213D}
+  .box{height:100%;box-sizing:border-box;padding:8px;border:1px solid rgba(20,33,61,.18);border-radius:10px;overflow:auto}
+  .opt{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:9px 10px;border-radius:8px;cursor:pointer;font:inherit;font-size:13px;color:#14213D;text-align:right}
+  .opt:hover,.opt:focus{background:#FAF6EC;outline:none}
+  .opt.cur{font-weight:700}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+  .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .st{font-size:11px;color:#475569;margin-inline-start:auto;flex:none}
+  .empty{padding:10px;font-size:13px;color:#475569}
+</style>
+</head>
+<body>
+<div class="box" id="list"></div>
+<script>
+  const DOT = { ok: '#2F855A', sleep: '#D97706', gone: '#DC2626', off: '#94A3B8', none: '#94A3B8' };
+  const list = document.getElementById('list');
+  function esc(x){ return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  window.devs.onItems((items) => {
+    if (!items.length) { list.innerHTML = '<div class="empty">لا توجد أجهزة</div>'; return; }
+    list.innerHTML = items.map((d, i) => '<button class="opt'+(d.main?' cur':'')+'" data-i="'+i+'"><span class="dot" style="background:'+(DOT[d.kind]||DOT.none)+'"></span><span class="name">'+esc(d.name)+'</span><span class="st">'+esc(d.state)+'</span></button>').join('');
+    list.querySelectorAll('button[data-i]').forEach((b) => b.addEventListener('click', () => window.devs.pick(Number(b.dataset.i))));
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.devs.pick(-1); });
+</script>
+</body>
+</html>

@@ -91,6 +91,35 @@ function showResults(items) {
 function hideResults() {
   if (results && !results.isDestroyed()) results.hide();
 }
+// قائمة الأجهزة: نافذة مستقلة تحت الشريط حتى لا تُقصّ بارتفاع الشريط
+let devWin = null;
+function devWindow() {
+  if (devWin && !devWin.isDestroyed()) return devWin;
+  devWin = new BrowserWindow({
+    width: 260, height: 60, frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, show: false,
+    backgroundColor: '#FFFFFF',
+    webPreferences: { preload: path.join(__dirname, 'preload-devices.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  devWin.loadFile(path.join(__dirname, 'devices.html'));
+  devWin.on('blur', () => setTimeout(() => { if (devWin && !devWin.isDestroyed()) devWin.hide(); }, 150));
+  return devWin;
+}
+function toggleDevices(items, anchorLeft) {
+  if (!bar || bar.isDestroyed()) return false;
+  if (devWin && !devWin.isDestroyed() && devWin.isVisible()) { devWin.hide(); return false; }
+  const w = devWindow();
+  const b = bar.getBounds();
+  const list = Array.isArray(items) ? items : [];
+  const W = 260, H = Math.min(360, Math.max(1, list.length) * 44 + 16);
+  const x = Math.min(b.x + Math.round(Number(anchorLeft) || 0), b.x + b.width - W - 4);
+  const y = edgeOf(b) === 'top' ? b.y + b.height + 2 : b.y - H - 2;
+  w.setBounds({ x, y, width: W, height: H });
+  const send = () => w.webContents.send('devices:items', list);
+  if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send); else send();
+  w.show();
+  w.focus();
+  return true;
+}
 function init(handlers) {
   handlersLog = handlers.log || null;
   ipcMain.handle('bar:open', (e, key) => { handlers.open(String(key)); return true; });
@@ -102,6 +131,12 @@ function init(handlers) {
     return true;
   });
   ipcMain.handle('bar:hideResults', () => { hideResults(); return true; });
+  ipcMain.handle('bar:devMenu', (e, items, anchorLeft) => toggleDevices(items, anchorLeft));
+  ipcMain.handle('devices:pick', (e, i) => {
+    if (devWin && !devWin.isDestroyed()) devWin.hide();
+    if (bar && !bar.isDestroyed()) bar.webContents.send('bar:devChosen', Number(i));
+    return true;
+  });
   ipcMain.handle('bar:devices', () => handlers.devices());
   ipcMain.handle('bar:setPrimary', (e, id, pc) => handlers.setPrimary(String(id || ''), !!pc));
   ipcMain.handle('bar:pick', (e, q) => { hideResults(); if (q) handlers.search(String(q).slice(0, 80)); return true; });
