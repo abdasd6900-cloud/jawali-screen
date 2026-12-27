@@ -18,7 +18,7 @@
   .logo img{height:22px;max-width:34px;object-fit:contain}
   .logo .dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border:2px solid #F4F7FB}
   .devs{display:flex;gap:6px;align-items:center;-webkit-app-region:no-drag}
-  .dev{display:flex;align-items:center;gap:5px;height:26px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.9);border:1px solid rgba(15,23,42,.1);font-size:12px;white-space:nowrap}
+  .dev{cursor:pointer;display:flex;align-items:center;gap:5px;height:26px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.9);border:1px solid rgba(15,23,42,.1);font-size:12px;white-space:nowrap}
   .dev i{width:8px;height:8px;border-radius:50%;display:inline-block}
   .btn.on{background:linear-gradient(135deg,#FBBF24,#F59E0B);border-color:transparent}
   .dot{width:8px;height:8px;border-radius:50%;background:#4B5563;display:inline-block}
@@ -55,7 +55,15 @@
   async function refreshDevices(){
     const list = await window.bar.devices();
     if (!Array.isArray(list)) { devsEl.innerHTML = ''; return; }
-    devsEl.innerHTML = list.map((d) => '<span class="dev" title="'+esc(d.state)+'"><i style="background:'+(DOT[d.kind]||DOT.none)+'"></i>'+esc(d.name)+(d.main?' ★':'')+'</span>').join('');
+    devsEl.innerHTML = list.map((d, i) => '<button class="dev" data-i="'+i+'" title="'+esc(d.state)+'"><i style="background:'+(DOT[d.kind]||DOT.none)+'"></i>'+esc(d.name)+(d.main?' ★':'')+'</button>').join('');
+    devsEl.querySelectorAll('button.dev').forEach((b) => b.addEventListener('click', async () => {
+      const d = list[Number(b.dataset.i)];
+      if (!d || d.main) return;
+      if (!window.confirm('تحويل «' + d.name + '» إلى الجهاز الأساسي؟ سيرد هو على الزبائن من الآن.')) return;
+      const r = await window.bar.setPrimary(d.id, !!d.pc);
+      if (r !== 'ok') window.alert('ما قدرت أحوّل الجهاز. التفاصيل في السجل.');
+      refreshDevices();
+    }));
   }
   refreshDevices(); setInterval(refreshDevices, 30000);
   const qEl = document.getElementById('q');

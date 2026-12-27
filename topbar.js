@@ -94,6 +94,7 @@ function init(handlers) {
   });
   ipcMain.handle('bar:hideResults', () => { hideResults(); return true; });
   ipcMain.handle('bar:devices', () => handlers.devices());
+  ipcMain.handle('bar:setPrimary', (e, id, pc) => handlers.setPrimary(String(id || ''), !!pc));
   ipcMain.handle('bar:pick', (e, q) => { hideResults(); if (q) handlers.search(String(q).slice(0, 80)); return true; });
   ipcMain.handle('bar:togglePin', () => togglePin());
   ipcMain.handle('bar:search', (e, text) => { handlers.search(String(text || '').slice(0, 80)); return true; });
