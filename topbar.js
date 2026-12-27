@@ -21,7 +21,10 @@ function place() {
     const rc = appbar.dock(bar, edge, phys, Math.round(BAR_H * d.scaleFactor));
     if (rc) {
       const dip = screen.screenToDipRect(bar, { x: rc.left, y: rc.top, width: rc.right - rc.left, height: rc.bottom - rc.top });
+      if (handlersLog) handlersLog(`diag(before-setBounds): target=${JSON.stringify(dip)} getBounds=${JSON.stringify(bar.getBounds())} getPosition=${JSON.stringify(bar.getPosition())} content=${JSON.stringify(bar.getContentBounds())}`);
       bar.setBounds(dip);
+      if (handlersLog) handlersLog(`diag(sync-after-setBounds): getBounds=${JSON.stringify(bar.getBounds())} getPosition=${JSON.stringify(bar.getPosition())} content=${JSON.stringify(bar.getContentBounds())}`);
+      setTimeout(() => { if (bar && !bar.isDestroyed() && handlersLog) handlersLog(`diag(tick): getBounds=${JSON.stringify(bar.getBounds())} content=${JSON.stringify(bar.getContentBounds())}`); }, 0);
       logActual('after-setBounds');
       bar.setPosition(dip.x, dip.y);
       bar.setSize(dip.width, dip.height);
