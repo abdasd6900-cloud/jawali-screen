@@ -25,6 +25,7 @@ function place() {
       if (handlersLog) handlersLog(`diag(win32 before-dock): GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`);
       const nat = appbar.setWindowRect(bar, rc);
       if (handlersLog) handlersLog(`diag(win32 after-native): GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`);
+      startPositionWatch();
       setTimeout(() => { if (bar && !bar.isDestroyed() && handlersLog) { const r = appbar.setWindowRect(bar, rc); handlersLog(`diag(win32 reapply+300ms): ok=${r.ok} GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`); } }, 300);
       if (handlersLog) handlersLog(`diag(native SetWindowPos): ok=${nat.ok} err=${nat.err} rc=${JSON.stringify(rc)} after=${JSON.stringify(bar.getBounds())}`);
       if (!nat.ok) { if (handlersLog) handlersLog(`خطأ في وضع الشريط عبر النظام، رجعنا لـ setBounds: ${nat.err}`); bar.setBounds(dip); }
@@ -42,6 +43,20 @@ function place() {
   bar.setBounds(target);
   logActual('after-fallback');
   followResults();
+}
+// مراقب تشخيصي: يسجّل فقط لحظة تغيّر الموضع الفعلي للشريط من ويندوز (بدون تغيير سلوك)
+let watchTimer = null, lastWatchRect = null;
+function startPositionWatch() {
+  if (watchTimer) return;
+  watchTimer = setInterval(() => {
+    if (!bar || bar.isDestroyed()) { clearInterval(watchTimer); watchTimer = null; return; }
+    const r = appbar.getWindowRect(bar);
+    const key = JSON.stringify(r);
+    if (r && key !== lastWatchRect) {
+      if (lastWatchRect !== null && handlersLog) handlersLog(`diag(watch changed): ${lastWatchRect} -> ${key}`);
+      lastWatchRect = key;
+    }
+  }, 200);
 }
 // تسجيل الموضع الفعلي للنافذة بعد التثبيت، لمعرفة إن كانت ويندوز تنقلها
 function logActual(tag) {
