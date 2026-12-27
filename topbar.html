@@ -37,12 +37,19 @@
   .pin{width:34px;padding:0;justify-content:center}
   .pin[aria-pressed="true"]{background:var(--gold);color:#fff;border-color:var(--gold)}
 </style>
+<style id="bar-counters">
+.btn.tab{position:relative;display:inline-flex;align-items:center;gap:4px}
+.btn.tab .ico{font-size:14px}
+.btn.tab .badge{position:absolute;top:-4px;left:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#dc2626;color:#fff;font-size:10px;line-height:16px;text-align:center;font-weight:700}
+.btn.tab .badge[hidden]{display:none}
+</style>
 </head>
 <body>
 <div class="bar">
   <div class="brand">سحاب<span> POS</span></div>
-  <button class="btn" data-open="sahab" title="برنامج سحاب">سحاب</button>
-  <button class="btn" data-open="whatsapp" title="واتساب">واتساب</button>
+  <button class="btn tab" data-open="sahab" title="برنامج سحاب"><span class="ico">🏠</span><span>سحاب</span><span class="badge" id="badge-queue" hidden></span></button>
+  <button class="btn tab" data-open="whatsapp" title="واتساب"><span class="ico">💬</span><span>واتساب</span><span class="badge" id="badge-whatsapp" hidden></span></button>
+  <button class="btn tab" data-open="messages" title="الرسائل"><span class="ico">✉️</span><span>الرسائل</span><span class="badge" id="badge-messages" hidden></span></button>
   <div class="grow"></div>
   <div class="search"><input id="q" aria-label="بحث شامل" placeholder="بحث شامل: رقم، زبون، شركة…"></div>
   <div class="grow"></div>
@@ -93,6 +100,12 @@
     const v = qEl.value.trim();
     if (v) window.bar.search(v);
   });
+</script>
+<script id="bar-counters-js">
+(function(){
+  const set = (id, n) => { const el = document.getElementById(id); if (!el) return; const v = Number(n) || 0; el.textContent = v > 99 ? '99+' : String(v); el.hidden = v <= 0; };
+  if (window.bar && window.bar.onCounts) window.bar.onCounts(c => { if (!c || c.error) return; set('badge-messages', c.messages); set('badge-whatsapp', c.whatsapp); set('badge-queue', c.queue); });
+})();
 </script>
 </body>
 </html>

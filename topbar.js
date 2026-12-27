@@ -175,6 +175,15 @@ function toggleDevices(items, anchorLeft) {
 }
 function init(handlers) {
   handlersLog = handlers.log || null;
+  // عدادات الشريط: كل 15 ثانية، من سحاب فقط (قراءة)، وتُرسل للشريط. فشل القراءة يُسجَّل ولا يُعرض رقم خاطئ.
+  setInterval(async () => {
+    if (!bar || bar.isDestroyed() || !handlers.counts) return;
+    try {
+      const c = await handlers.counts();
+      if (c && !c.error && !bar.isDestroyed()) bar.webContents.send('bar:counts', c);
+      else if (c && c.error && handlersLog) handlersLog(`تعذّر قراءة عدادات الشريط: ${c.error}`);
+    } catch (e) { if (handlersLog) handlersLog(`تعذّر قراءة عدادات الشريط: ${e && e.message || e}`); }
+  }, 15000);
   ipcMain.handle('bar:open', (e, key) => { handlers.open(String(key)); return true; });
   ipcMain.handle('bar:preview', async (e, text) => {
     const items = await handlers.preview(String(text || '').slice(0, 80));

@@ -399,6 +399,13 @@ app.whenReady().then(async () => {
       if (v && v.error) { logLine('bar', 'حالة الأجهزة: ' + v.error); return null; }
       return Array.isArray(v) ? v : null;
     } catch (e) { logLine('bar', 'تعذّر جلب حالة الأجهزة: ' + (e && e.message)); return null; }
+  }, counts: async () => {
+    try {
+      if (!sahabAlive()) return null;
+      const raw = await sahabWin.webContents.executeJavaScript(`(window.__barCounts ? window.__barCounts() : null)`, true);
+      if (raw == null) return null;
+      return JSON.parse(raw);
+    } catch (e) { logLine('bar', 'تعذّر قراءة عدادات الشريط من سحاب: ' + (e && e.message)); return null; }
   }, preview: async (text) => {
     try {
       if (!sahabAlive()) openSahab({ hidden: true });
@@ -417,6 +424,12 @@ app.whenReady().then(async () => {
   }, open: (key) => {
     try {
       if (key === 'sahab') { openSahab(); return; }
+      if (key === 'messages') {
+        if (!sahabAlive()) openSahab({ hidden: true });
+        sahabWin.loadURL(SAHAB_URL.replace(/\/$/, '') + '/messages', { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' });
+        if (sahabWin.isMinimized()) sahabWin.restore();
+        sahabWin.show(); sahabWin.focus(); logLine('bar', 'فتح الرسائل من الشريط'); return;
+      }
       const k = key === 'whatsapp' ? 'whatsapp' : COMPANY_KEYS[key];
       if (!k) { logLine('bar', 'مفتاح غير معروف: ' + key); return; }
       const w = portal.ensureTab(k);
