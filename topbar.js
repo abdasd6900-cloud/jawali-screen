@@ -22,7 +22,10 @@ function place() {
     if (rc) {
       const dip = screen.screenToDipRect(bar, { x: rc.left, y: rc.top, width: rc.right - rc.left, height: rc.bottom - rc.top });
       if (handlersLog) handlersLog(`diag(before-setBounds): target=${JSON.stringify(dip)} getBounds=${JSON.stringify(bar.getBounds())} getPosition=${JSON.stringify(bar.getPosition())} content=${JSON.stringify(bar.getContentBounds())}`);
+      if (handlersLog) handlersLog(`diag(win32 before-dock): GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`);
       const nat = appbar.setWindowRect(bar, rc);
+      if (handlersLog) handlersLog(`diag(win32 after-native): GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`);
+      setTimeout(() => { if (bar && !bar.isDestroyed() && handlersLog) { const r = appbar.setWindowRect(bar, rc); handlersLog(`diag(win32 reapply+300ms): ok=${r.ok} GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`); } }, 300);
       if (handlersLog) handlersLog(`diag(native SetWindowPos): ok=${nat.ok} err=${nat.err} rc=${JSON.stringify(rc)} after=${JSON.stringify(bar.getBounds())}`);
       if (!nat.ok) { if (handlersLog) handlersLog(`خطأ في وضع الشريط عبر النظام، رجعنا لـ setBounds: ${nat.err}`); bar.setBounds(dip); }
       if (handlersLog) handlersLog(`diag(sync-after-setBounds): getBounds=${JSON.stringify(bar.getBounds())} getPosition=${JSON.stringify(bar.getPosition())} content=${JSON.stringify(bar.getContentBounds())}`);

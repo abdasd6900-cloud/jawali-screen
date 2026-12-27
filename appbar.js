@@ -60,4 +60,19 @@ function setWindowRect(win, rc) {
     return { ok: !!ok, err: ok ? '' : 'SetWindowPos returned 0' };
   } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
 }
-module.exports = { dock, undock, setWindowRect, isDocked: (win) => docked.has(win) };
+// قراءة الموضع الحقيقي للنافذة من ويندوز (بالبكسل الفعلي)
+let userGetWindowRect = null;
+function getWindowRect(win) {
+  if (!load()) return null;
+  try {
+    if (!userGetWindowRect) {
+      const user32 = koffi.load('user32.dll');
+      const RECT2 = koffi.struct('RECT2', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' });
+      userGetWindowRect = user32.func('bool GetWindowRect(intptr hWnd, _Out_ RECT2 *rc)');
+    }
+    const out = {};
+    const ok = userGetWindowRect(hwndOf(win), out);
+    return ok ? { left: out.left, top: out.top, right: out.right, bottom: out.bottom } : null;
+  } catch (e) { return null; }
+}
+module.exports = { dock, undock, setWindowRect, getWindowRect, isDocked: (win) => docked.has(win) };
