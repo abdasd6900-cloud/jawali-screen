@@ -14,6 +14,10 @@ function edgeOf(b) {
 }
 function place() {
   if (!bar || bar.isDestroyed()) return;
+  // نافذة غير قابلة للتغيير الحجم (resizable:false) تتغيّر أبعادها عند setBounds على ويندوز (3 نقاط زيادة في الارتفاع):
+  // نفتح قابلية التغيير أثناء الوضع فقط، ثم نُغلقها بعد أن يستقر الموضع
+  bar.setResizable(true);
+  setTimeout(() => { if (bar && !bar.isDestroyed()) bar.setResizable(false); }, 500);
   const d = screen.getDisplayMatching(bar.getBounds());
   const target = { x: d.bounds.x, y: edge === 'top' ? d.workArea.y : d.workArea.y + d.workArea.height - BAR_H, width: d.bounds.width, height: BAR_H };
   if (pinned) {
