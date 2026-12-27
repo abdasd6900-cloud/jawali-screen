@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>سحاب — الشريط</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:#F4F7FB;color:#0F172A;user-select:none}
+  .bar{height:100%;display:flex;align-items:center;gap:12px;padding:0 12px;box-sizing:border-box;border-bottom:1px solid rgba(15,23,42,.08)}
+  .brand{font-size:16px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;-webkit-app-region:drag}
+  .brand span{color:#D97706}
+  .grow{flex:1;-webkit-app-region:drag}
+  .search{flex:0 1 300px;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:12px;background:rgba(255,255,255,.9);border:1px solid rgba(15,23,42,.1);-webkit-app-region:no-drag}
+  .search input{flex:1;min-width:0;border:0;outline:none;background:none;font:inherit;font-size:13px;color:#0F172A}
+  .btn{-webkit-app-region:no-drag;height:34px;min-width:34px;padding:0 10px;border-radius:12px;border:1px solid rgba(15,23,42,.1);background:rgba(255,255,255,.9);color:#0F172A;font:inherit;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .btn:hover{background:#fff}
+  .btn.on{background:linear-gradient(135deg,#FBBF24,#F59E0B);border-color:transparent}
+  .dot{width:8px;height:8px;border-radius:50%;background:#4B5563;display:inline-block}
+  .dot.g{background:#059669}
+  .pin{width:34px;padding:0;justify-content:center}
+  .pin[aria-pressed="true"]{background:#0F172A;color:#fff;border-color:#0F172A}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="brand">سحاب<span> POS</span></div>
+  <button class="btn" data-open="sahab" title="برنامج سحاب">سحاب</button>
+  <button class="btn" data-open="whatsapp" title="واتساب">واتساب</button>
+  <div class="search"><input id="q" aria-label="بحث شامل" placeholder="بحث شامل: رقم، زبون، شركة…"></div>
+  <div class="grow"></div>
+  <button class="btn" data-open="sky" title="سكاي"><span class="dot g"></span>سكاي</button>
+  <button class="btn" data-open="layan" title="ليان"><span class="dot g"></span>ليان</button>
+  <button class="btn" data-open="aloha" title="ألوها"><span class="dot g"></span>ألوها</button>
+  <button class="btn" data-open="areen" title="أرين"><span class="dot"></span>أرين</button>
+  <button class="btn" data-open="quickline" title="كويك لاين"><span class="dot"></span>كويك لاين</button>
+  <button class="btn pin" id="pin" aria-pressed="true" title="تثبيت الشريط">📌</button>
+</div>
+<script>
+  document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => window.bar.open(b.dataset.open)));
+  const pin = document.getElementById('pin');
+  pin.addEventListener('click', async () => { const on = await window.bar.togglePin(); pin.setAttribute('aria-pressed', String(on)); });
+  window.bar.onPinState(on => pin.setAttribute('aria-pressed', String(on)));
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 // حجز جزء من الشاشة كشريط المهام (Windows AppBar): البرامج الأخرى تفتح في المساحة الباقية.
+// كل نافذة تحجز مكانها بشكل مستقل (شاشة جوالي الجانبية، والشريط العلوي).
 let koffi = null, SHAppBarMessage = null;
 function load() {
   if (SHAppBarMessage) return true;
@@ -24,13 +25,14 @@ function sizeEdge(rc, edge, sizePx) {
   else if (edge === EDGE.top) rc.bottom = rc.top + sizePx;
   else rc.top = rc.bottom - sizePx;
 }
-let registered = false;
-/** يحجز شريطًا بحجم sizePx (بكسل الشاشة الحقيقي) على الطرف المطلوب (left | top | right | bottom) داخل حدود الشاشة bounds. يعيد المستطيل النهائي. */
+/** Windows that reserve space now (one entry per window). */
+const docked = new Map();
+/** يحجز شريطًا بحجم sizePx (بكسل الشاشة الحقيقي) على الطرف المطلوب داخل حدود الشاشة bounds. يعيد المستطيل النهائي. */
 function dock(win, side, bounds, sizePx) {
   if (!load()) return null;
   const edge = EDGE[side];
   if (edge === undefined) return null;
-  if (!registered) { SHAppBarMessage(ABM_NEW, data(win, edge)); registered = true; }
+  if (!docked.has(win)) { SHAppBarMessage(ABM_NEW, data(win, edge)); docked.set(win, edge); }
   const rc = { left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height };
   sizeEdge(rc, edge, sizePx);
   const d = data(win, edge, rc);
@@ -40,8 +42,8 @@ function dock(win, side, bounds, sizePx) {
   return d.rc;
 }
 function undock(win) {
-  if (!registered || !load()) return;
-  try { SHAppBarMessage(ABM_REMOVE, data(win, ABE_RIGHT)); } catch (e) {}
-  registered = false;
+  if (!docked.has(win) || !load()) return;
+  try { SHAppBarMessage(ABM_REMOVE, data(win, docked.get(win))); } catch (e) {}
+  docked.delete(win);
 }
-module.exports = { dock, undock, isDocked: () => registered };
+module.exports = { dock, undock, isDocked: (win) => docked.has(win) };

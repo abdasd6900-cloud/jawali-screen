@@ -3,6 +3,7 @@
 const { app, BrowserWindow, session, ipcMain, screen, shell, Menu, Notification } = require('electron');
 const net = require('net');
 const appbar = require('./appbar');
+const topbar = require('./topbar');
 const portal = require('./portal');
 const router = require('./router');
 const emulator = require('./emulator');
@@ -380,6 +381,18 @@ app.whenReady().then(async () => {
   // افتح النافذة فورًا (الصفحة تُحمَّل بترويسة no-cache فتصل أحدث نسخة بلا انتظار)،
   // ثم امسح ذاكرة الصفحة في الخلفية دون تأخير الفتح
   createWindow();
+  // الشريط العلوي: البرنامج كله من هنا (سحاب، واتساب، الشركات بنفس النافذة الكبيرة الحالية)
+  const COMPANY_KEYS = { sky: 'sky', layan: 'layan', aloha: 'aloha', areen: 'areen', quickline: 'quickline' };
+  topbar.init({ open: (key) => {
+    try {
+      if (key === 'sahab') { openSahab(); return; }
+      const k = key === 'whatsapp' ? 'whatsapp' : COMPANY_KEYS[key];
+      if (!k) { logLine('bar', 'مفتاح غير معروف: ' + key); return; }
+      const w = portal.ensureTab(k);
+      if (w.isMinimized()) w.restore();
+      w.show(); w.focus(); logLine('bar', 'فتح ' + k + ' من الشريط');
+    } catch (e) { logLine('bar', 'تعذّر الفتح: ' + (e && e.message)); }
+  } });
   openSahab();
   session.defaultSession.clearCache().catch(() => {});
   screen.on('display-metrics-changed', () => { if (docked !== 'none') setTimeout(() => applyDock(docked), 300); });
