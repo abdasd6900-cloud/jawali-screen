@@ -5,5 +5,6 @@ contextBridge.exposeInMainWorld('bar', {
   search: (text) => ipcRenderer.invoke('bar:search', text),
   preview: (text) => ipcRenderer.invoke('bar:preview', text),
   hideResults: () => ipcRenderer.invoke('bar:hideResults'),
+  devices: () => ipcRenderer.invoke('bar:devices'),
   onPinState: (fn) => ipcRenderer.on('bar:pinState', (_e, on) => fn(!!on)),
 });

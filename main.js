@@ -383,7 +383,16 @@ app.whenReady().then(async () => {
   createWindow();
   // الشريط العلوي: البرنامج كله من هنا (سحاب، واتساب، الشركات بنفس النافذة الكبيرة الحالية)
   const COMPANY_KEYS = { sky: 'sky', layan: 'layan', aloha: 'aloha', areen: 'areen', quickline: 'quickline' };
-  topbar.init({ preview: async (text) => {
+  topbar.init({ devices: async () => {
+    try {
+      if (!sahabAlive()) return null;
+      const raw = await sahabWin.webContents.executeJavaScript('(window.__barDevices ? window.__barDevices() : null)', true);
+      if (raw == null) return null;
+      const v = JSON.parse(raw);
+      if (v && v.error) { logLine('bar', 'حالة الأجهزة: ' + v.error); return null; }
+      return Array.isArray(v) ? v : null;
+    } catch (e) { logLine('bar', 'تعذّر جلب حالة الأجهزة: ' + (e && e.message)); return null; }
+  }, preview: async (text) => {
     try {
       if (!sahabAlive()) openSahab({ hidden: true });
       const raw = await sahabWin.webContents.executeJavaScript(`(window.__barSearch ? window.__barSearch(${JSON.stringify(text)}) : null)`, true);

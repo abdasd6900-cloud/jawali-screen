@@ -17,6 +17,9 @@
   .logo{width:44px;height:34px;padding:0 6px;justify-content:center;position:relative}
   .logo img{height:22px;max-width:34px;object-fit:contain}
   .logo .dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border:2px solid #F4F7FB}
+  .devs{display:flex;gap:6px;align-items:center;-webkit-app-region:no-drag}
+  .dev{display:flex;align-items:center;gap:5px;height:26px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.9);border:1px solid rgba(15,23,42,.1);font-size:12px;white-space:nowrap}
+  .dev i{width:8px;height:8px;border-radius:50%;display:inline-block}
   .btn.on{background:linear-gradient(135deg,#FBBF24,#F59E0B);border-color:transparent}
   .dot{width:8px;height:8px;border-radius:50%;background:#4B5563;display:inline-block}
   .dot.g{background:#059669}
@@ -36,6 +39,7 @@
   <button class="btn logo" data-open="aloha" title="ألوها: متصل"><img src="build/logos/aloha.png" alt="ألوها"><span class="dot g"></span></button>
   <button class="btn logo" data-open="areen" title="أرين: مطفي"><img src="build/logos/arin.png" alt="أرين"><span class="dot"></span></button>
   <button class="btn logo" data-open="quickline" title="كويك لاين: مطفي"><img src="build/logos/quickline.png" alt="كويك لاين"><span class="dot"></span></button>
+  <div class="devs" id="devs" aria-label="حالة الأجهزة"></div>
   <button class="btn pin" id="pin" aria-pressed="true" title="تثبيت الشريط">📌</button>
 </div>
 <script>
@@ -45,6 +49,15 @@
   window.bar.onPinState(on => pin.setAttribute('aria-pressed', String(on)));
 </script>
 <script>
+  const devsEl = document.getElementById('devs');
+  const DOT = { ok: '#16A34A', sleep: '#D97706', gone: '#DC2626', off: '#94A3B8', none: '#94A3B8' };
+  function esc(x){ return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  async function refreshDevices(){
+    const list = await window.bar.devices();
+    if (!Array.isArray(list)) { devsEl.innerHTML = ''; return; }
+    devsEl.innerHTML = list.map((d) => '<span class="dev" title="'+esc(d.state)+'"><i style="background:'+(DOT[d.kind]||DOT.none)+'"></i>'+esc(d.name)+(d.main?' ★':'')+'</span>').join('');
+  }
+  refreshDevices(); setInterval(refreshDevices, 30000);
   const qEl = document.getElementById('q');
   let qTimer = null;
   qEl.addEventListener('input', () => {
