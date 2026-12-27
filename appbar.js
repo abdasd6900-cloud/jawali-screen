@@ -46,4 +46,18 @@ function undock(win) {
   try { SHAppBarMessage(ABM_REMOVE, data(win, docked.get(win))); } catch (e) {}
   docked.delete(win);
 }
-module.exports = { dock, undock, isDocked: (win) => docked.has(win) };
+// تجربة: وضع النافذة مباشرة عبر SetWindowPos (بالبكسل الفعلي)، بدل setBounds في Electron
+let userSetWindowPos = null;
+function setWindowRect(win, rc) {
+  if (!load()) return { ok: false, err: 'load' };
+  try {
+    if (!userSetWindowPos) {
+      const user32 = koffi.load('user32.dll');
+      userSetWindowPos = user32.func('bool SetWindowPos(intptr hWnd, intptr hWndInsertAfter, int x, int y, int cx, int cy, uint32 flags)');
+    }
+    const SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+    const ok = userSetWindowPos(hwndOf(win), 0, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    return { ok: !!ok, err: ok ? '' : 'SetWindowPos returned 0' };
+  } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+}
+module.exports = { dock, undock, setWindowRect, isDocked: (win) => docked.has(win) };
