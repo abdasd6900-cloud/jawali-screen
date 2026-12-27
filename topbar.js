@@ -28,7 +28,7 @@ function open(opts) {
   bar = new BrowserWindow({
     width: d.bounds.width, height: BAR_H, x: d.bounds.x, y: d.workArea.y,
     frame: false, resizable: false, maximizable: false, minimizable: false, skipTaskbar: true, alwaysOnTop: true,
-    title: 'سحاب — الشريط', backgroundColor: '#F4F7FB', show: false,
+    title: 'سحاب — الشريط', backgroundColor: '#FAF6EC', show: false,
     webPreferences: { preload: path.join(__dirname, 'preload-topbar.js'), contextIsolation: true, nodeIntegration: false },
   });
   bar.setMovable(!pinned);

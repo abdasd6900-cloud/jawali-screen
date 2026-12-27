@@ -5,26 +5,29 @@
 <title>سحاب — الشريط</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; img-src 'self' file: data:">
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:#F4F7FB;color:#0F172A;user-select:none}
-  .bar{height:100%;display:flex;align-items:center;gap:12px;padding:0 12px;box-sizing:border-box;border-bottom:1px solid rgba(15,23,42,.08)}
-  .brand{font-size:16px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;-webkit-app-region:drag}
-  .brand span{color:#D97706}
+  /* تصميم كلاسيكي: عاجي وكحلي وذهبي هادئ */
+  :root{--ivory:#FAF6EC;--navy:#14213D;--gold:#B8860B;--gold-soft:#E9D9A6;--line:rgba(20,33,61,.14)}
+  html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:var(--ivory);color:var(--navy);user-select:none}
+  .bar{height:100%;display:flex;align-items:center;gap:12px;padding:0 14px;box-sizing:border-box;border-bottom:2px solid var(--gold)}
+  .brand{font-family:Georgia,'Times New Roman',serif;font-size:17px;font-weight:700;letter-spacing:.01em;white-space:nowrap;-webkit-app-region:drag;padding-inline-end:6px;border-inline-end:1px solid var(--gold-soft)}
+  .brand span{color:var(--gold)}
   .grow{flex:1;-webkit-app-region:drag}
-  .search{flex:0 1 300px;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:12px;background:rgba(255,255,255,.9);border:1px solid rgba(15,23,42,.1);-webkit-app-region:no-drag}
-  .search input{flex:1;min-width:0;border:0;outline:none;background:none;font:inherit;font-size:13px;color:#0F172A}
-  .btn{-webkit-app-region:no-drag;height:34px;min-width:34px;padding:0 10px;border-radius:12px;border:1px solid rgba(15,23,42,.1);background:rgba(255,255,255,.9);color:#0F172A;font:inherit;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-  .btn:hover{background:#fff}
+  .search{flex:0 1 300px;display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;background:#fff;border:1px solid var(--line);box-shadow:inset 0 1px 2px rgba(20,33,61,.06);-webkit-app-region:no-drag}
+  .search input{flex:1;min-width:0;border:0;outline:none;background:none;font:inherit;font-size:13px;color:var(--navy)}
+  .btn{-webkit-app-region:no-drag;height:34px;min-width:34px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--navy);font:inherit;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 1px 2px rgba(20,33,61,.08)}
+  .btn:hover{border-color:var(--gold);box-shadow:0 2px 6px rgba(184,134,11,.18)}
   .logo{width:44px;height:34px;padding:0 6px;justify-content:center;position:relative}
   .logo img{height:22px;max-width:34px;object-fit:contain}
-  .logo .dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border:2px solid #F4F7FB}
+  .logo .dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border:2px solid var(--ivory)}
   .devs{display:flex;gap:6px;align-items:center;-webkit-app-region:no-drag}
-  .dev{cursor:pointer;display:flex;align-items:center;gap:5px;height:26px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.9);border:1px solid rgba(15,23,42,.1);font-size:12px;white-space:nowrap}
-  .dev i{width:8px;height:8px;border-radius:50%;display:inline-block}
-  .btn.on{background:linear-gradient(135deg,#FBBF24,#F59E0B);border-color:transparent}
-  .dot{width:8px;height:8px;border-radius:50%;background:#4B5563;display:inline-block}
-  .dot.g{background:#059669}
+  .dev{cursor:pointer;display:flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:999px;background:#fff;border:1px solid var(--gold-soft);color:var(--navy);font:inherit;font-size:12px;white-space:nowrap}
+  .dev:hover{border-color:var(--gold)}
+  .dev i{width:8px;height:8px;border-radius:50%;display:inline-block;border:1.5px solid var(--ivory)}
+  .btn.on{background:var(--navy);color:var(--ivory);border-color:var(--navy)}
+  .dot{width:8px;height:8px;border-radius:50%;background:#6B7280;display:inline-block}
+  .dot.g{background:#2F855A}
   .pin{width:34px;padding:0;justify-content:center}
-  .pin[aria-pressed="true"]{background:#0F172A;color:#fff;border-color:#0F172A}
+  .pin[aria-pressed="true"]{background:var(--gold);color:#fff;border-color:var(--gold)}
 </style>
 </head>
 <body>
