@@ -420,7 +420,6 @@ app.whenReady().then(async () => {
       const k = key === 'whatsapp' ? 'whatsapp' : COMPANY_KEYS[key];
       if (!k) { logLine('bar', 'مفتاح غير معروف: ' + key); return; }
       const w = portal.ensureTab(k);
-      if (w.isMinimized()) w.restore();
       w.show(); w.focus(); logLine('bar', 'فتح ' + k + ' من الشريط');
     } catch (e) { logLine('bar', 'تعذّر الفتح: ' + (e && e.message)); }
   } });
