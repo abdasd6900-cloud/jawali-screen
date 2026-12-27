@@ -21,6 +21,7 @@ function place() {
     if (rc) { bar.setBounds(screen.screenToDipRect(bar, { x: rc.left, y: rc.top, width: rc.right - rc.left, height: rc.bottom - rc.top })); return; }
   }
   bar.setBounds(target);
+  followResults();
 }
 function open(opts) {
   const d = screen.getPrimaryDisplay();
@@ -34,7 +35,8 @@ function open(opts) {
   bar.loadFile(path.join(__dirname, 'topbar.html'));
   bar.once('ready-to-show', () => { place(); bar.show(); });
   // عائم: عند السحب يُختار الحافة الأقرب عند التثبيت
-  bar.on('moved', () => { if (!pinned) edge = edgeOf(bar.getBounds()); });
+  bar.on('moved', () => { if (!pinned) edge = edgeOf(bar.getBounds()); followResults(); });
+  bar.on('blur', () => setTimeout(() => { if (!results || results.isDestroyed() || !results.isFocused()) hideResults(); }, 150));
   bar.on('close', () => { try { appbar.undock(bar); } catch (e) {} });
   return bar;
 }
@@ -42,17 +44,29 @@ function togglePin() {
   pinned = !pinned;
   if (pinned) { edge = edgeOf(bar.getBounds()); bar.setMovable(false); place(); }
   else { appbar.undock(bar); bar.setMovable(true); }
+  followResults();
   if (bar && !bar.isDestroyed()) bar.webContents.send('bar:pinState', pinned);
   return pinned;
 }
 // نتائج البحث: نافذة صغيرة تحت حقل البحث، تُفتح عند الكتابة وتُغلق عند الاختيار أو Esc.
 let results = null;
+function resultsBox(count) {
+  const b = bar.getBounds();
+  const w = 420, h = Math.min(420, 16 + count * 52 + 8);
+  return { x: Math.round(b.x + b.width / 2 - w / 2), y: b.y + b.height + 2, width: w, height: h };
+}
+// يتبع الشريط: عند نقله أو تثبيته إلى الحافة الأخرى تتحرك النتائج معه
+function followResults() {
+  if (!results || results.isDestroyed() || !results.isVisible() || !bar || bar.isDestroyed()) return;
+  const b = bar.getBounds();
+  const w = 420, h = results.getBounds().height;
+  const y = edgeOf(b) === 'top' ? b.y + b.height + 2 : b.y - h - 2;
+  results.setBounds({ x: Math.round(b.x + b.width / 2 - w / 2), y, width: w, height: h });
+}
 function showResults(items) {
   if (!bar || bar.isDestroyed()) return;
-  const b = bar.getBounds();
-  const w = 420, h = Math.min(420, 16 + items.length * 52 + 8);
-  const x = Math.round(b.x + b.width / 2 - w / 2);
-  const y = b.y + b.height + 2;
+  const box = resultsBox(items.length);
+  const { x, y, width: w, height: h } = box;
   if (!results || results.isDestroyed()) {
     results = new BrowserWindow({
       width: w, height: h, x, y, frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, show: false,
@@ -60,9 +74,8 @@ function showResults(items) {
       webPreferences: { preload: path.join(__dirname, 'preload-results.js'), contextIsolation: true, nodeIntegration: false },
     });
     results.loadFile(path.join(__dirname, 'results.html'));
-    results.on('blur', () => hideResults());
   }
-  results.setBounds({ x, y, width: w, height: h });
+  results.setBounds({ x, y: edgeOf(bar.getBounds()) === 'top' ? y : bar.getBounds().y - h - 2, width: w, height: h });
   const send = () => results.webContents.send('results:items', items);
   if (results.webContents.isLoading()) results.webContents.once('did-finish-load', send); else send();
   results.showInactive();
