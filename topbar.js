@@ -4,6 +4,7 @@ const path = require('path');
 const appbar = require('./appbar');
 const BAR_H = 52; // بكسل منطقي (DIP)
 let bar = null, pinned = true, edge = 'top';
+let handlersLog = null;
 
 function edgeOf(b) {
   const d = screen.getDisplayMatching(b);
@@ -18,8 +19,15 @@ function place() {
   if (pinned) {
     const phys = screen.dipToScreenRect(bar, d.bounds);
     const rc = appbar.dock(bar, edge, phys, Math.round(BAR_H * d.scaleFactor));
-    if (rc) { bar.setBounds(screen.screenToDipRect(bar, { x: rc.left, y: rc.top, width: rc.right - rc.left, height: rc.bottom - rc.top })); return; }
+    if (rc) {
+      const dip = screen.screenToDipRect(bar, { x: rc.left, y: rc.top, width: rc.right - rc.left, height: rc.bottom - rc.top });
+      bar.setBounds(dip);
+      if (handlersLog) handlersLog(`placement: scale=${d.scaleFactor} display=${JSON.stringify(d.bounds)} work=${JSON.stringify(d.workArea)} phys=${JSON.stringify(phys)} appbarRc=${JSON.stringify(rc)} dip=${JSON.stringify(dip)}`);
+      followResults();
+      return;
+    }
   }
+  if (handlersLog) handlersLog(`placement (unpinned or docking failed): display=${JSON.stringify(d.bounds)} work=${JSON.stringify(d.workArea)} target=${JSON.stringify(target)}`);
   bar.setBounds(target);
   followResults();
 }
@@ -84,6 +92,7 @@ function hideResults() {
   if (results && !results.isDestroyed()) results.hide();
 }
 function init(handlers) {
+  handlersLog = handlers.log || null;
   ipcMain.handle('bar:open', (e, key) => { handlers.open(String(key)); return true; });
   ipcMain.handle('bar:preview', async (e, text) => {
     const items = await handlers.preview(String(text || '').slice(0, 80));

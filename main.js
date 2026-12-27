@@ -383,7 +383,7 @@ app.whenReady().then(async () => {
   createWindow();
   // الشريط العلوي: البرنامج كله من هنا (سحاب، واتساب، الشركات بنفس النافذة الكبيرة الحالية)
   const COMPANY_KEYS = { sky: 'sky', layan: 'layan', aloha: 'aloha', areen: 'areen', quickline: 'quickline' };
-  topbar.init({ setPrimary: async (id, pc) => {
+  topbar.init({ log: (msg) => logLine('bar', msg), setPrimary: async (id, pc) => {
     try {
       if (!sahabAlive()) { logLine('bar', 'تحويل الجهاز: سحاب غير جاهز'); return 'error'; }
       const r = await sahabWin.webContents.executeJavaScript(`(window.__barSetPrimary ? window.__barSetPrimary(${JSON.stringify(id)}, ${pc ? 'true' : 'false'}) : 'error')`, true);

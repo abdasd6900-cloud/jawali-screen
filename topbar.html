@@ -14,12 +14,20 @@
   .grow{flex:1;-webkit-app-region:drag}
   .search{flex:0 1 300px;display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;background:#fff;border:1px solid var(--line);box-shadow:inset 0 1px 2px rgba(20,33,61,.06);-webkit-app-region:no-drag}
   .search input{flex:1;min-width:0;border:0;outline:none;background:none;font:inherit;font-size:13px;color:var(--navy)}
-  .btn{-webkit-app-region:no-drag;height:34px;min-width:34px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--navy);font:inherit;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 1px 2px rgba(20,33,61,.08)}
+  .btn{white-space:nowrap;-webkit-app-region:no-drag;height:34px;min-width:34px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--navy);font:inherit;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 1px 2px rgba(20,33,61,.08)}
   .btn:hover{border-color:var(--gold);box-shadow:0 2px 6px rgba(184,134,11,.18)}
   .logo{width:44px;height:34px;padding:0 6px;justify-content:center;position:relative}
   .logo img{height:22px;max-width:34px;object-fit:contain}
   .logo .dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border:2px solid var(--ivory)}
-  .devs{display:flex;gap:6px;align-items:center;-webkit-app-region:no-drag}
+  .devs{position:relative;-webkit-app-region:no-drag}
+  .devbtn{cursor:pointer;display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:10px;background:#fff;border:1px solid var(--gold-soft);color:var(--navy);font:inherit;font-size:12px;font-weight:600;white-space:nowrap}
+  .devbtn:hover{border-color:var(--gold)}
+  .devlist{position:absolute;top:34px;right:0;min-width:220px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 20px rgba(20,33,61,.18);padding:6px;z-index:10}
+  .devlist[hidden]{display:none}
+  .devopt{cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:8px;border-radius:8px;font:inherit;font-size:13px;color:var(--navy);text-align:right}
+  .devopt:hover{background:var(--ivory)}
+  .devopt .st{font-size:11px;color:#475569;margin-inline-start:auto}
+  .devopt.cur{font-weight:700}
   .dev{cursor:pointer;display:flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:999px;background:#fff;border:1px solid var(--gold-soft);color:var(--navy);font:inherit;font-size:12px;white-space:nowrap}
   .dev:hover{border-color:var(--gold)}
   .dev i{width:8px;height:8px;border-radius:50%;display:inline-block;border:1.5px solid var(--ivory)}
@@ -35,6 +43,7 @@
   <div class="brand">سحاب<span> POS</span></div>
   <button class="btn" data-open="sahab" title="برنامج سحاب">سحاب</button>
   <button class="btn" data-open="whatsapp" title="واتساب">واتساب</button>
+  <div class="grow"></div>
   <div class="search"><input id="q" aria-label="بحث شامل" placeholder="بحث شامل: رقم، زبون، شركة…"></div>
   <div class="grow"></div>
   <button class="btn logo" data-open="sky" title="سكاي: متصل"><img src="build/logos/sky.png" alt="سكاي"><span class="dot g"></span></button>
@@ -42,7 +51,7 @@
   <button class="btn logo" data-open="aloha" title="ألوها: متصل"><img src="build/logos/aloha.png" alt="ألوها"><span class="dot g"></span></button>
   <button class="btn logo" data-open="areen" title="أرين: مطفي"><img src="build/logos/arin.png" alt="أرين"><span class="dot"></span></button>
   <button class="btn logo" data-open="quickline" title="كويك لاين: مطفي"><img src="build/logos/quickline.png" alt="كويك لاين"><span class="dot"></span></button>
-  <div class="devs" id="devs" aria-label="حالة الأجهزة"></div>
+  <div class="devs" id="devs"><button class="devbtn" id="devBtn" aria-haspopup="listbox" aria-expanded="false">الأساسي: …</button><div class="devlist" id="devList" hidden></div></div>
   <button class="btn pin" id="pin" aria-pressed="true" title="تثبيت الشريط">📌</button>
 </div>
 <script>
@@ -53,14 +62,21 @@
 </script>
 <script>
   const devsEl = document.getElementById('devs');
-  const DOT = { ok: '#16A34A', sleep: '#D97706', gone: '#DC2626', off: '#94A3B8', none: '#94A3B8' };
+  const devBtn = document.getElementById('devBtn');
+  const devList = document.getElementById('devList');
+  const DOT = { ok: '#2F855A', sleep: '#D97706', gone: '#DC2626', off: '#94A3B8', none: '#94A3B8' };
+  let devItems = [];
   function esc(x){ return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function setMenu(open){ devList.hidden = !open; devBtn.setAttribute('aria-expanded', String(open)); }
   async function refreshDevices(){
     const list = await window.bar.devices();
-    if (!Array.isArray(list)) { devsEl.innerHTML = ''; return; }
-    devsEl.innerHTML = list.map((d, i) => '<button class="dev" data-i="'+i+'" title="'+esc(d.state)+'"><i style="background:'+(DOT[d.kind]||DOT.none)+'"></i>'+esc(d.name)+(d.main?' ★':'')+'</button>').join('');
-    devsEl.querySelectorAll('button.dev').forEach((b) => b.addEventListener('click', async () => {
-      const d = list[Number(b.dataset.i)];
+    devItems = Array.isArray(list) ? list : [];
+    const main = devItems.find(d => d.main);
+    devBtn.textContent = 'الأساسي: ' + (main ? main.name : 'لا يوجد');
+    devList.innerHTML = devItems.map((d, i) => '<button class="devopt'+(d.main?' cur':'')+'" data-i="'+i+'"><i style="width:8px;height:8px;border-radius:50%;background:'+(DOT[d.kind]||DOT.none)+';display:inline-block"></i>'+esc(d.name)+'<span class="st">'+esc(d.state)+'</span></button>').join('') || '<div class="devopt">لا توجد أجهزة</div>';
+    devList.querySelectorAll('button.devopt').forEach((b) => b.addEventListener('click', async () => {
+      setMenu(false);
+      const d = devItems[Number(b.dataset.i)];
       if (!d || d.main) return;
       if (!window.confirm('تحويل «' + d.name + '» إلى الجهاز الأساسي؟ سيرد هو على الزبائن من الآن.')) return;
       const r = await window.bar.setPrimary(d.id, !!d.pc);
@@ -68,6 +84,8 @@
       refreshDevices();
     }));
   }
+  devBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(devList.hidden); });
+  document.addEventListener('click', (e) => { if (!devsEl.contains(e.target)) setMenu(false); });
   refreshDevices(); setInterval(refreshDevices, 30000);
   const qEl = document.getElementById('q');
   let qTimer = null;
