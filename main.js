@@ -383,7 +383,15 @@ app.whenReady().then(async () => {
   createWindow();
   // الشريط العلوي: البرنامج كله من هنا (سحاب، واتساب، الشركات بنفس النافذة الكبيرة الحالية)
   const COMPANY_KEYS = { sky: 'sky', layan: 'layan', aloha: 'aloha', areen: 'areen', quickline: 'quickline' };
-  topbar.init({ open: (key) => {
+  topbar.init({ search: (text) => {
+    try {
+      const url = SAHAB_URL.replace(/\/$/, '') + '/pos-telecom?q=' + encodeURIComponent(text);
+      if (!sahabAlive()) openSahab({ hidden: true });
+      sahabWin.loadURL(url, { extraHeaders: 'Cache-Control: no-cache\nPragma: no-cache\n' });
+      if (sahabWin.isMinimized()) sahabWin.restore();
+      sahabWin.show(); sahabWin.focus(); logLine('bar', 'بحث في سحاب من الشريط: ' + text);
+    } catch (e) { logLine('bar', 'تعذّر البحث في سحاب: ' + (e && e.message)); }
+  }, open: (key) => {
     try {
       if (key === 'sahab') { openSahab(); return; }
       const k = key === 'whatsapp' ? 'whatsapp' : COMPANY_KEYS[key];

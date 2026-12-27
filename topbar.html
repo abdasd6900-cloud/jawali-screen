@@ -44,5 +44,12 @@
   pin.addEventListener('click', async () => { const on = await window.bar.togglePin(); pin.setAttribute('aria-pressed', String(on)); });
   window.bar.onPinState(on => pin.setAttribute('aria-pressed', String(on)));
 </script>
+<script>
+  document.getElementById('q').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const v = e.target.value.trim();
+    if (v) window.bar.search(v);
+  });
+</script>
 </body>
 </html>

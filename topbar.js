@@ -48,6 +48,7 @@ function togglePin() {
 function init(handlers) {
   ipcMain.handle('bar:open', (e, key) => { handlers.open(String(key)); return true; });
   ipcMain.handle('bar:togglePin', () => togglePin());
+  ipcMain.handle('bar:search', (e, text) => { handlers.search(String(text || '').slice(0, 80)); return true; });
   return open();
 }
 module.exports = { init, togglePin, place, get bar() { return bar; } };
