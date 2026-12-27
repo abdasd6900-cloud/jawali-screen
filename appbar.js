@@ -11,22 +11,31 @@ function load() {
     return true;
   } catch (e) { console.error('appbar load', e); return false; }
 }
-const ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3, ABE_LEFT = 0, ABE_RIGHT = 2;
+const ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3;
+const EDGE = { left: 0, top: 1, right: 2, bottom: 3 };
 function hwndOf(win) { const b = win.getNativeWindowHandle(); return b.length >= 8 ? b.readBigInt64LE(0) : BigInt(b.readInt32LE(0)); }
 function data(win, edge, rc) {
   return { cbSize: koffi.sizeof('APPBARDATA'), hWnd: hwndOf(win), uCallbackMessage: 0x0400 + 77, uEdge: edge, rc: rc || { left: 0, top: 0, right: 0, bottom: 0 }, lParam: 0 };
 }
+/** Sets the reserved strip's size along its edge (left/right: width, top/bottom: height). */
+function sizeEdge(rc, edge, sizePx) {
+  if (edge === EDGE.left) rc.right = rc.left + sizePx;
+  else if (edge === EDGE.right) rc.left = rc.right - sizePx;
+  else if (edge === EDGE.top) rc.bottom = rc.top + sizePx;
+  else rc.top = rc.bottom - sizePx;
+}
 let registered = false;
-/** يحجز شريطًا بعرض widthPx (بكسل الشاشة الحقيقي) على الطرف المطلوب داخل حدود الشاشة bounds. يعيد المستطيل النهائي. */
-function dock(win, side, bounds, widthPx) {
+/** يحجز شريطًا بحجم sizePx (بكسل الشاشة الحقيقي) على الطرف المطلوب (left | top | right | bottom) داخل حدود الشاشة bounds. يعيد المستطيل النهائي. */
+function dock(win, side, bounds, sizePx) {
   if (!load()) return null;
-  const edge = side === 'left' ? ABE_LEFT : ABE_RIGHT;
+  const edge = EDGE[side];
+  if (edge === undefined) return null;
   if (!registered) { SHAppBarMessage(ABM_NEW, data(win, edge)); registered = true; }
   const rc = { left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height };
-  if (edge === ABE_LEFT) rc.right = rc.left + widthPx; else rc.left = rc.right - widthPx;
+  sizeEdge(rc, edge, sizePx);
   const d = data(win, edge, rc);
   SHAppBarMessage(ABM_QUERYPOS, d);
-  if (edge === ABE_LEFT) d.rc.right = d.rc.left + widthPx; else d.rc.left = d.rc.right - widthPx;
+  sizeEdge(d.rc, edge, sizePx);
   SHAppBarMessage(ABM_SETPOS, d);
   return d.rc;
 }
