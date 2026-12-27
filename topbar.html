@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>سحاب — الشريط</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; img-src 'self' file: data:">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:#F4F7FB;color:#0F172A;user-select:none}
   .bar{height:100%;display:flex;align-items:center;gap:12px;padding:0 12px;box-sizing:border-box;border-bottom:1px solid rgba(15,23,42,.08)}
@@ -14,6 +14,9 @@
   .search input{flex:1;min-width:0;border:0;outline:none;background:none;font:inherit;font-size:13px;color:#0F172A}
   .btn{-webkit-app-region:no-drag;height:34px;min-width:34px;padding:0 10px;border-radius:12px;border:1px solid rgba(15,23,42,.1);background:rgba(255,255,255,.9);color:#0F172A;font:inherit;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
   .btn:hover{background:#fff}
+  .logo{width:44px;height:34px;padding:0 6px;justify-content:center;position:relative}
+  .logo img{height:22px;max-width:34px;object-fit:contain}
+  .logo .dot{position:absolute;top:3px;right:3px;width:7px;height:7px;border:2px solid #F4F7FB}
   .btn.on{background:linear-gradient(135deg,#FBBF24,#F59E0B);border-color:transparent}
   .dot{width:8px;height:8px;border-radius:50%;background:#4B5563;display:inline-block}
   .dot.g{background:#059669}
@@ -28,11 +31,11 @@
   <button class="btn" data-open="whatsapp" title="واتساب">واتساب</button>
   <div class="search"><input id="q" aria-label="بحث شامل" placeholder="بحث شامل: رقم، زبون، شركة…"></div>
   <div class="grow"></div>
-  <button class="btn" data-open="sky" title="سكاي"><span class="dot g"></span>سكاي</button>
-  <button class="btn" data-open="layan" title="ليان"><span class="dot g"></span>ليان</button>
-  <button class="btn" data-open="aloha" title="ألوها"><span class="dot g"></span>ألوها</button>
-  <button class="btn" data-open="areen" title="أرين"><span class="dot"></span>أرين</button>
-  <button class="btn" data-open="quickline" title="كويك لاين"><span class="dot"></span>كويك لاين</button>
+  <button class="btn logo" data-open="sky" title="سكاي: متصل"><img src="build/logos/sky.png" alt="سكاي"><span class="dot g"></span></button>
+  <button class="btn logo" data-open="layan" title="ليان: متصل"><img src="build/logos/layan.png" alt="ليان"><span class="dot g"></span></button>
+  <button class="btn logo" data-open="aloha" title="ألوها: متصل"><img src="build/logos/aloha.png" alt="ألوها"><span class="dot g"></span></button>
+  <button class="btn logo" data-open="areen" title="أرين: مطفي"><img src="build/logos/arin.png" alt="أرين"><span class="dot"></span></button>
+  <button class="btn logo" data-open="quickline" title="كويك لاين: مطفي"><img src="build/logos/quickline.png" alt="كويك لاين"><span class="dot"></span></button>
   <button class="btn pin" id="pin" aria-pressed="true" title="تثبيت الشريط">📌</button>
 </div>
 <script>

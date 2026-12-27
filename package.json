@@ -29,6 +29,11 @@
       "preload-topbar.js",
       "package.json",
       "build/icon.png",
+      "build/logos/sky.png",
+      "build/logos/layan.png",
+      "build/logos/aloha.png",
+      "build/logos/arin.png",
+      "build/logos/quickline.png",
       "!node_modules/koffi/vendor/**",
       "!node_modules/koffi/doc/**"
     ],
