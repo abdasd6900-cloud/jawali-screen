@@ -26,6 +26,7 @@ function place() {
       const nat = appbar.setWindowRect(bar, rc);
       if (handlersLog) handlersLog(`diag(win32 after-native): GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`);
       startPositionWatch();
+      hookAppBarNotify();
       setTimeout(() => { if (bar && !bar.isDestroyed() && handlersLog) { const r = appbar.setWindowRect(bar, rc); handlersLog(`diag(win32 reapply+300ms): ok=${r.ok} GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`); } }, 300);
       if (handlersLog) handlersLog(`diag(native SetWindowPos): ok=${nat.ok} err=${nat.err} rc=${JSON.stringify(rc)} after=${JSON.stringify(bar.getBounds())}`);
       if (!nat.ok) { if (handlersLog) handlersLog(`خطأ في وضع الشريط عبر النظام، رجعنا لـ setBounds: ${nat.err}`); bar.setBounds(dip); }
@@ -43,6 +44,23 @@ function place() {
   bar.setBounds(target);
   logActual('after-fallback');
   followResults();
+}
+// التقاط إشعار الشريط (ABN_POSCHANGED = WM_USER+77) من ويندوز، وإعادة وضعه عند وصوله
+// مع تحديد معدل (مرة كل ثانية) لتفادي حلقة مع ABM_SETPOS، ويُسجَّل كل إشعار يصل
+let appbarHooked = false, lastNotifyPlaceAt = 0;
+function hookAppBarNotify() {
+  if (appbarHooked || !bar || bar.isDestroyed() || typeof bar.hookWindowMessage !== 'function') return;
+  appbarHooked = true;
+  try {
+    bar.hookWindowMessage(0x0400 + 77, (wParam, lParam) => {
+      if (handlersLog) handlersLog(`diag(appbar notify): wParam=${String(wParam)} lParam=${String(lParam)}`);
+      const now = Date.now();
+      if (now - lastNotifyPlaceAt < 1000) return;
+      lastNotifyPlaceAt = now;
+      if (pinned) setTimeout(place, 0);
+    });
+    if (handlersLog) handlersLog('diag(appbar notify): hook installed');
+  } catch (e) { if (handlersLog) handlersLog(`خطأ في تفعيل التقاط إشعار الشريط: ${e && e.message || e}`); }
 }
 // مراقب تشخيصي: يسجّل فقط لحظة تغيّر الموضع الفعلي للشريط من ويندوز (بدون تغيير سلوك)
 let watchTimer = null, lastWatchRect = null;
