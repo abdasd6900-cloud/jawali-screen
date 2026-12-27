@@ -21,10 +21,19 @@ function place() {
     const rc = appbar.dock(bar, edge, phys, Math.round(BAR_H * d.scaleFactor));
     if (rc) {
       const dip = screen.screenToDipRect(bar, { x: rc.left, y: rc.top, width: rc.right - rc.left, height: rc.bottom - rc.top });
-      bar.setBounds(dip);
+      if (handlersLog) handlersLog(`diag(before-setBounds): target=${JSON.stringify(dip)} getBounds=${JSON.stringify(bar.getBounds())} getPosition=${JSON.stringify(bar.getPosition())} content=${JSON.stringify(bar.getContentBounds())}`);
+      if (handlersLog) handlersLog(`diag(win32 before-dock): GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`);
+      const nat = appbar.setWindowRect(bar, rc);
+      if (handlersLog) handlersLog(`diag(win32 after-native): GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`);
+      startPositionWatch();
+      hookAppBarNotify();
+      setTimeout(() => { if (bar && !bar.isDestroyed() && handlersLog) { const r = appbar.setWindowRect(bar, rc); handlersLog(`diag(win32 reapply+300ms): ok=${r.ok} GetWindowRect=${JSON.stringify(appbar.getWindowRect(bar))}`); } }, 300);
+      if (handlersLog) handlersLog(`diag(native SetWindowPos): ok=${nat.ok} err=${nat.err} rc=${JSON.stringify(rc)} after=${JSON.stringify(bar.getBounds())}`);
+      if (!nat.ok) { if (handlersLog) handlersLog(`خطأ في وضع الشريط عبر النظام، رجعنا لـ setBounds: ${nat.err}`); bar.setBounds(dip); }
+      if (handlersLog) handlersLog(`diag(sync-after-setBounds): getBounds=${JSON.stringify(bar.getBounds())} getPosition=${JSON.stringify(bar.getPosition())} content=${JSON.stringify(bar.getContentBounds())}`);
+      setTimeout(() => { if (bar && !bar.isDestroyed() && handlersLog) handlersLog(`diag(tick): getBounds=${JSON.stringify(bar.getBounds())} content=${JSON.stringify(bar.getContentBounds())}`); }, 0);
       logActual('after-setBounds');
-      bar.setPosition(dip.x, dip.y);
-      bar.setSize(dip.width, dip.height);
+      if (!nat.ok) { bar.setPosition(dip.x, dip.y); bar.setSize(dip.width, dip.height); }
       logActual('after-setPosition');
       if (handlersLog) handlersLog(`placement: scale=${d.scaleFactor} display=${JSON.stringify(d.bounds)} work=${JSON.stringify(d.workArea)} phys=${JSON.stringify(phys)} appbarRc=${JSON.stringify(rc)} dip=${JSON.stringify(dip)}`);
       followResults();
@@ -35,6 +44,37 @@ function place() {
   bar.setBounds(target);
   logActual('after-fallback');
   followResults();
+}
+// التقاط إشعار الشريط (ABN_POSCHANGED = WM_USER+77) من ويندوز، وإعادة وضعه عند وصوله
+// مع تحديد معدل (مرة كل ثانية) لتفادي حلقة مع ABM_SETPOS، ويُسجَّل كل إشعار يصل
+let appbarHooked = false, lastNotifyPlaceAt = 0;
+function hookAppBarNotify() {
+  if (appbarHooked || !bar || bar.isDestroyed() || typeof bar.hookWindowMessage !== 'function') return;
+  appbarHooked = true;
+  try {
+    bar.hookWindowMessage(0x0400 + 77, (wParam, lParam) => {
+      if (handlersLog) handlersLog(`diag(appbar notify): wParam=${String(wParam)} lParam=${String(lParam)}`);
+      const now = Date.now();
+      if (now - lastNotifyPlaceAt < 1000) return;
+      lastNotifyPlaceAt = now;
+      if (pinned) setTimeout(place, 0);
+    });
+    if (handlersLog) handlersLog('diag(appbar notify): hook installed');
+  } catch (e) { if (handlersLog) handlersLog(`خطأ في تفعيل التقاط إشعار الشريط: ${e && e.message || e}`); }
+}
+// مراقب تشخيصي: يسجّل فقط لحظة تغيّر الموضع الفعلي للشريط من ويندوز (بدون تغيير سلوك)
+let watchTimer = null, lastWatchRect = null;
+function startPositionWatch() {
+  if (watchTimer) return;
+  watchTimer = setInterval(() => {
+    if (!bar || bar.isDestroyed()) { clearInterval(watchTimer); watchTimer = null; return; }
+    const r = appbar.getWindowRect(bar);
+    const key = JSON.stringify(r);
+    if (r && key !== lastWatchRect) {
+      if (lastWatchRect !== null && handlersLog) handlersLog(`diag(watch changed): ${lastWatchRect} -> ${key}`);
+      lastWatchRect = key;
+    }
+  }, 200);
 }
 // تسجيل الموضع الفعلي للنافذة بعد التثبيت، لمعرفة إن كانت ويندوز تنقلها
 function logActual(tag) {
