@@ -150,6 +150,19 @@ function setup({ logFn, sahabFn, portalMod }) {
     if (!to || !text) return { ok: false, why: 'ناقص' };
     return new Promise((resolve) => { queue.push({ to: String(to), text: String(text), resolve }); pump(); });
   });
+  // (28/12) فتح محادثة رقم داخل واتساب ويب بالبرنامج (بدون إرسال): محادثة الزبون ما بتفتح بالمتصفح.
+  ipcMain.handle('wa:open', (e, to) => {
+    if (!fromSahab(e)) return { ok: false, why: 'مش من سحاب' };
+    let digits = String(to || '').replace(/\D/g, '');
+    if (/^05\d{8}$/.test(digits)) digits = '970' + digits.slice(1);
+    if (digits.length < 9) return { ok: false, why: 'رقم ناقص' };
+    try {
+      tab().webContents.loadURL(`${WA_URL}send?phone=${digits}`).catch(() => {});
+      portal.bringFront(tab());
+      log('whatsapp', 'فتح محادثة ' + digits + ' بواتساب ويب بالبرنامج');
+      return { ok: true, why: '' };
+    } catch (x) { log('whatsapp', 'ما قدرت أفتح محادثة ' + digits + ': ' + x.message); return { ok: false, why: x.message }; }
+  });
   ipcMain.handle('wa:reload', (e) => { if (!fromSahab(e)) return false; wc().loadURL(WA_URL); log('whatsapp', 'إعادة فتح واتساب ويب'); return true; });
   void shell;
 }

@@ -40,5 +40,6 @@ contextBridge.exposeInMainWorld('sahabVault', {
 contextBridge.exposeInMainWorld('sahabWa', {
   state: () => ipcRenderer.invoke('wa:state'),
   send: (to, text) => ipcRenderer.invoke('wa:send', to, text),
+  open: (to) => ipcRenderer.invoke('wa:open', to),
   reload: () => ipcRenderer.invoke('wa:reload'),
 });

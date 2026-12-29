@@ -279,4 +279,4 @@ function ensureTab(key) {
   if (!t || t.isDestroyed()) { t = makeWin(key); tabs.set(key, t); }
   return t;
 }
-module.exports = { setup, ORIGIN, unembed, ensureTab, tabs };
+module.exports = { setup, ORIGIN, unembed, ensureTab, tabs, bringFront };
