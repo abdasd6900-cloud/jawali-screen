@@ -70,9 +70,12 @@
 <script>
   const devBtn = document.getElementById('devBtn');
   let devItems = [];
+  devBtn.textContent = 'الأساسي: …';
   async function refreshDevices(){
     const list = await window.bar.devices();
-    devItems = Array.isArray(list) ? list : [];
+    // 29/12: no reading (سحاب not ready) → keep the last good list; never clear it to «لا يوجد».
+    if (!Array.isArray(list)) return;
+    devItems = list;
     const main = devItems.find(d => d.main);
     devBtn.textContent = 'الأساسي: ' + (main ? main.name : 'لا يوجد');
   }

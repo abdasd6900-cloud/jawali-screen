@@ -392,7 +392,7 @@ app.whenReady().then(async () => {
     } catch (e) { logLine('bar', 'تعذّر تحويل الجهاز: ' + (e && e.message)); return 'error'; }
   }, devices: async () => {
     try {
-      if (!sahabAlive()) return null;
+      if (!sahabAlive()) { logLine('bar', 'الأجهزة: سحاب غير جاهز — ما انقرأت القائمة'); return null; }
       const raw = await sahabWin.webContents.executeJavaScript('(window.__barDevices ? window.__barDevices() : null)', true);
       if (raw == null) return null;
       const v = JSON.parse(raw);
