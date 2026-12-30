@@ -98,4 +98,26 @@ webFrame.executeJavaScript(`(function(){
   };
   setTimeout(dumpChats, 20000);
   setInterval(dumpChats, 10 * 60 * 1000);
+  // (30/12) قراءة فقط: المحادثات غير المقروءة (بدون تكرار)، كل دقيقتين، للسجل. ما بتفتح ولا بترد.
+  var unreadScan = function () {
+    try {
+      var side = document.querySelector('#pane-side');
+      if (!side) return;
+      var rows = side.querySelectorAll('[role="listitem"], [role="row"], [data-testid="cell-frame-container"]');
+      var names = {}, out = [];
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var badge = row.querySelector('[aria-label*="غير مقروء"], [aria-label*="unread"]');
+        if (!badge) continue;
+        var tEl = row.querySelector('span[title]');
+        var name = tEl ? tEl.getAttribute('title') : '';
+        if (!name || names[name]) continue;
+        names[name] = true;
+        out.push(name.slice(0, 40) + ' (' + String(badge.getAttribute('aria-label') || '').slice(0, 30) + ')');
+      }
+      if (out.length) window.__sahabWaDump && window.__sahabWaDump('غير مقروءة ' + out.length + ': ' + out.join(' | ').slice(0, 1200));
+    } catch (e) {}
+  };
+  setTimeout(unreadScan, 30000);
+  setInterval(unreadScan, 2 * 60 * 1000);
 })();`).catch(() => {});
