@@ -29,6 +29,28 @@ app.on('second-instance', () => {
 
 // ---- سحاب على الحاسوب (18/12): نافذة سحاب الكاملة، ومعها محرك مواقع الشركات (portal.js) ----
 const SAHAB_URL = 'https://sahabpos.net/';
+// 29/12 (owner chose: key in a local file, never in the code): the bar reads the main device from the cloud
+// rows directly. The public anon key comes from «cloud.json» in the program's data folder (next to sahab-pc.log),
+// e.g. {"supabaseAnonKey":"..."}. Without that file the bar keeps the last list, as before.
+const SUPABASE_URL = 'https://nguksqxmoaborxorbquw.supabase.co';
+const cloudConfigFile = () => path.join(app.getPath('userData'), 'cloud.json');
+function cloudAnonKey() {
+  try { return String(JSON.parse(fs.readFileSync(cloudConfigFile(), 'utf8')).supabaseAnonKey || ''); } catch (e) { return ''; }
+}
+async function readPrimaryFromCloud() {
+  const key = cloudAnonKey();
+  if (!key) { logLine('bar', 'الأساسي من السحابة: ملف cloud.json غير موجود أو فارغ — ما انقرأ'); return null; }
+  try {
+    const res = await fetch(SUPABASE_URL + '/rest/v1/device_heartbeats?select=device_id,last_seen,device_info&device_id=in.(primary-phone,primary-computer,pc-engine)', { headers: { apikey: key, Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(4000) });
+    if (!res.ok) { logLine('bar', 'الأساسي من السحابة: رد ' + res.status); return null; }
+    const rows = await res.json();
+    const choice = rows.find((r) => r.device_id === 'primary-computer');
+    const phone = rows.find((r) => r.device_id === 'primary-phone');
+    const eng = rows.find((r) => r.device_id === 'pc-engine');
+    const alive = !!(eng && eng.last_seen) && Date.now() - Date.parse(eng.last_seen) < 120000;
+    return { pc: !!choice && String((choice.device_info || {}).id || '') === 'pc-engine' && alive, phoneId: phone ? String((phone.device_info || {}).id || '') : '' };
+  } catch (e) { logLine('bar', 'تعذّرت قراءة الأساسي من السحابة: ' + (e && e.message)); return null; }
+}
 const MANUAL_URL = 'https://github.com/abdasd6900-cloud/jawali-screen/releases/latest/download/JawaliScreen-Setup.exe';
 let sahabWin = null;
 function logLine(place, msg) {
@@ -397,7 +419,13 @@ app.whenReady().then(async () => {
       if (raw == null) return null;
       const v = JSON.parse(raw);
       if (v && v.error) { logLine('bar', 'حالة الأجهزة: ' + v.error); return null; }
-      return Array.isArray(v) ? v : null;
+      const list = Array.isArray(v) ? v : null;
+      const cloud = list ? await readPrimaryFromCloud() : null;
+      if (!list || !cloud) return list;
+      return list.map((d) => {
+        const isMain = d.pc ? cloud.pc : (!cloud.pc && !!cloud.phoneId && d.id === cloud.phoneId);
+        return { ...d, main: isMain, pcMain: d.pc ? isMain : false };
+      });
     } catch (e) { logLine('bar', 'تعذّر جلب حالة الأجهزة: ' + (e && e.message)); return null; }
   }, counts: async () => {
     try {
