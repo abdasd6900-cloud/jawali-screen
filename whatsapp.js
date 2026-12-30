@@ -88,7 +88,15 @@ async function sendOne(to, text) {
       return 'not-found';
     })()`, 15000);
     if (opened !== 'ok') return { ok: false, why: opened === 'not-found' ? `ما لقيت محادثة باسم «${name}»` : `ما لقيت مربع البحث${String(opened || '').startsWith('no-search|') ? ' — اللي بالصفحة: ' + String(opened).slice(10, 300) : ''}` };
-    await sleep(1200);
+    // (30/12) لا يكتب إلا إذا المحادثة المفتوحة فعلاً هي المطلوبة: وإلا يصير الرد في محادثة زبون ثاني (شوهد 30/12).
+    let headerOk = false, headerNow = '';
+    for (let i = 0; i < 10 && !headerOk; i++) {
+      await sleep(500);
+      headerNow = String(await evalJs(`(function(){ var h = document.querySelector('#main header span[title], #main header span[dir="auto"]'); return h ? (h.getAttribute('title') || h.textContent || '') : ''; })()`, 3000) || '');
+      const cl = (s) => s.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff\s]/g, '');
+      headerOk = cl(headerNow) === cl(name);
+    }
+    if (!headerOk) return { ok: false, why: `فتحت محادثة «${headerNow || 'غير معروفة'}» بدل «${name}» — ما أرسلت شي` };
     const typed = await evalJs(`(function(){ var c = ${composeJs}; if (!c) return false; c.focus(); document.execCommand('insertText', false, ${JSON.stringify(text)}); return true; })()`);
     if (!typed) return { ok: false, why: 'ما لقيت مكان الكتابة بالمحادثة' };
     await sleep(500);
