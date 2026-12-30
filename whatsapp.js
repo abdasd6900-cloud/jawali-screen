@@ -159,8 +159,11 @@ function setup({ logFn, sahabFn, portalMod }) {
   });
   ipcMain.handle('wa:state', async (e) => (fromSahab(e) ? { ...(await state()), inCount, sentCount, failCount, queued: queue.length } : null));
   ipcMain.handle('wa:send', (e, to, text) => {
-    if (!fromSahab(e)) return { ok: false, why: 'مش من سحاب' };
-    if (!to || !text) return { ok: false, why: 'ناقص' };
+    // Every request that reaches the computer is logged first: where it went (queue) or why it was refused.
+    const tShow = String(text || '').slice(0, 60);
+    if (!fromSahab(e)) { log('whatsapp', `طلب إرسال لـ${String(to)} مرفوض: مش من سحاب — «${tShow}»`); return { ok: false, why: 'مش من سحاب' }; }
+    if (!to || !text) { log('whatsapp', `طلب إرسال مرفوض: ناقص (الرقم «${String(to || '')}») — «${tShow}»`); return { ok: false, why: 'ناقص' }; }
+    log('whatsapp', `طلب إرسال لـ${String(to)} دخل الطابور (${queue.length + 1} بالانتظار): «${tShow}»`);
     return new Promise((resolve) => { queue.push({ to: String(to), text: String(text), resolve }); pump(); });
   });
   // (28/12) فتح محادثة رقم داخل واتساب ويب بالبرنامج (بدون إرسال): محادثة الزبون ما بتفتح بالمتصفح.
