@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 contextBridge.exposeInMainWorld('__sahabWa', {
   msg: (o) => { try { ipcRenderer.send('wa:in', o); } catch (e) {} },
 });
+// (30/12) فحص قائمة المحادثات (للقراءة بس): بيوصل للسجل فقط، ما بيدخل معالجة الرسائل.
+contextBridge.exposeInMainWorld('__sahabWaDump', (s) => { try { ipcRenderer.send('wa:dump', String(s)); } catch (e) {} });
 webFrame.executeJavaScript(`(function(){
   if (window.__sahabWaHooked) return; window.__sahabWaHooked = true;
   var tell = function (src, title, body, tag, media) { try { window.__sahabWa.msg({ src: src, title: String(title || ''), body: String(body || ''), tag: String(tag || ''), at: Date.now(), media: media || null }); } catch (e) {} };
@@ -67,4 +69,33 @@ webFrame.executeJavaScript(`(function(){
     }
   };
   new MutationObserver(function () { clearTimeout(window.__sahabWaT); window.__sahabWaT = setTimeout(scan, 300); }).observe(document, { childList: true, subtree: true });
+  // (30/12) فحص للقراءة فقط: يسجّل شكل قائمة المحادثات (أسماء + علامات غير المقروء) في السجل — ما يفتح شي ولا يرسل شي.
+  // بيساعد نعرف الشكل الحقيقي للصفحة قبل ما نضيف قراءة المحادثات غير المقروءة.
+  var dumpChats = function () {
+    try {
+      var side = document.querySelector('#pane-side');
+      if (!side) { window.__sahabWaDump && window.__sahabWaDump('قائمة المحادثات غير ظاهرة'); return; }
+      var rows = side.querySelectorAll('[role="listitem"], [role="row"], [data-testid="cell-frame-container"]');
+      var out = [], unread = 0;
+      for (var r = 0; r < rows.length && out.length < 12; r++) {
+        var row = rows[r];
+        var tEl = row.querySelector('span[title]');
+        var name = tEl ? tEl.getAttribute('title') : '';
+        if (!name) continue;
+        var marks = [];
+        var els = row.querySelectorAll('[aria-label]');
+        for (var k = 0; k < els.length && marks.length < 5; k++) {
+          var al = els[k].getAttribute('aria-label') || '';
+          if (al && al !== name) marks.push(al.slice(0, 40));
+        }
+        var badge = row.querySelector('[aria-label*="unread"], [aria-label*="غير مقروء"], [data-testid*="unread"]');
+        if (badge) unread++;
+        out.push(name.slice(0, 30) + ' | ' + (badge ? 'غير مقروء' : '-') + ' | ' + marks.join(' ; '));
+      }
+      var txt = 'قائمة المحادثات: ' + rows.length + ' صف، غير مقروء ' + unread + ' — ' + out.join(' || ');
+      window.__sahabWaDump && window.__sahabWaDump(txt.slice(0, 1500));
+    } catch (e) { window.__sahabWaDump && window.__sahabWaDump('فحص القائمة تعذّر: ' + (e && e.message || e)); }
+  };
+  setTimeout(dumpChats, 20000);
+  setInterval(dumpChats, 10 * 60 * 1000);
 })();`).catch(() => {});

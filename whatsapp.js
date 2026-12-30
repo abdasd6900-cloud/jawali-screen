@@ -144,6 +144,11 @@ function setup({ logFn, sahabFn, portalMod }) {
     const s = getSahab();
     if (s && !s.isDestroyed()) s.webContents.executeJavaScript(`window.__waWebIn && window.__waWebIn(${JSON.stringify({ title: o.title, body: o.body.slice(0, 4000), src: o.src, at: o.at, tag: String(o.tag || ''), media: o.media && o.media.base64 ? { mime: String(o.media.mime || ''), base64: String(o.media.base64) } : undefined })})`).catch(() => {});
   });
+  // (30/12) فحص قائمة المحادثات: للسجل فقط — ما بيوصل لمعالجة الرسائل ولا للرد.
+  ipcMain.on('wa:dump', (e, s) => {
+    try { if (e.sender !== wc()) return; } catch (x) { return; }
+    log('whatsapp', String(s || '').slice(0, 1500));
+  });
   ipcMain.handle('wa:state', async (e) => (fromSahab(e) ? { ...(await state()), inCount, sentCount, failCount, queued: queue.length } : null));
   ipcMain.handle('wa:send', (e, to, text) => {
     if (!fromSahab(e)) return { ok: false, why: 'مش من سحاب' };
